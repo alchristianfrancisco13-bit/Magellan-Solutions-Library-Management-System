@@ -1,0 +1,587 @@
+<script setup>
+import { computed, ref, watch } from 'vue';
+import { Link, router, usePage, usePoll } from '@inertiajs/vue3';
+import ThemeToggle from '../Components/ThemeToggle.vue';
+import magellanLogoFull from '../../images/magellan-logo-full.png';
+
+defineProps({
+    title: {
+        type: String,
+        default: 'Library Administration',
+    },
+    subtitle: {
+        type: String,
+        default: '',
+    },
+});
+
+const page = usePage();
+const showFlash = ref(true);
+const mobileMenuOpen = ref(false);
+const notificationsOpen = ref(false);
+
+usePoll(10000, {
+    only: ['notifications'],
+});
+
+const currentPath = computed(() => page.url.split('?')[0]);
+const authUser = computed(() => page.props.auth?.user ?? null);
+const isAdmin = computed(() => authUser.value?.role === 'admin');
+const flashSuccess = computed(() => page.props.flash?.success ?? null);
+const flashError = computed(() => page.props.flash?.error ?? null);
+const notifications = computed(() => page.props.notifications?.items ?? []);
+const unreadCount = computed(() => page.props.notifications?.unreadCount ?? 0);
+
+const userInitials = computed(() => {
+    const name = authUser.value?.name?.trim() ?? '';
+    if (!name) {
+        return 'U';
+    }
+
+    const parts = name.split(/\s+/);
+    return parts.slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('');
+});
+
+watch([flashSuccess, flashError], () => {
+    showFlash.value = true;
+});
+
+watch(currentPath, () => {
+    mobileMenuOpen.value = false;
+    notificationsOpen.value = false;
+});
+
+const navSections = computed(() => {
+    if (isAdmin.value) {
+        return [
+            {
+                heading: 'Overview',
+                items: [
+                    { label: 'Dashboard', href: '/', icon: 'dashboard' },
+                    { label: 'Reports (PDF)', href: '/reports', icon: 'reports' },
+                ],
+            },
+            {
+                heading: 'Catalog & Circulation',
+                items: [
+                    { label: 'View Books', href: '/books', icon: 'books' },
+                    { label: 'Add Book', href: '/books/create', icon: 'add-book' },
+                    { label: 'Borrowings & Returns', href: '/borrowings', icon: 'borrowings' },
+                    { label: 'Book Borrowers', href: '/borrowers', icon: 'borrowers' },
+                    { label: 'Loan Calendar', href: '/calendar', icon: 'calendar' },
+                    { label: 'Categories', href: '/categories', icon: 'categories' },
+                ],
+            },
+            {
+                heading: 'Directory & Account',
+                items: [
+                    { label: 'Library Members', href: '/members', icon: 'members' },
+                    { label: 'Edit Profile', href: '/profile', icon: 'profile' },
+                ],
+            },
+        ];
+    }
+
+    return [
+        {
+            heading: 'Client Portal',
+            items: [
+                { label: 'Browse Catalog', href: '/client', icon: 'books' },
+                { label: 'My Borrowings', href: '/client/borrowings', icon: 'borrowings' },
+                { label: 'My Fines', href: '/client/fines', icon: 'fines' },
+                { label: 'FAQs', href: '/client/faqs', icon: 'faqs' },
+            ],
+        },
+        {
+            heading: 'Account',
+            items: [
+                { label: 'Edit Profile', href: '/profile', icon: 'profile' },
+            ],
+        },
+    ];
+});
+
+const isActive = (href) => {
+    if (href === '/' || href === '/client' || href === '/books/create' || href === '/profile') {
+        return currentPath.value === href;
+    }
+
+    if (href === '/books') {
+        return currentPath.value === '/books' || (currentPath.value.startsWith('/books/') && currentPath.value !== '/books/create');
+    }
+
+    return currentPath.value.startsWith(href);
+};
+
+const openNotification = (item) => {
+    notificationsOpen.value = false;
+
+    if (!item.is_read) {
+        router.patch(
+            `/notifications/${item.id}/read`,
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    router.visit(item.action_url || '/');
+                },
+            },
+        );
+    } else {
+        router.visit(item.action_url || '/');
+    }
+};
+
+const markAllAsRead = () => {
+    router.post('/notifications/read-all', {}, { preserveScroll: true });
+};
+
+const logout = () => {
+    router.post('/logout');
+};
+
+const formattedDate = new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+}).format(new Date());
+</script>
+
+<template>
+    <div class="min-h-screen bg-[#F3F6FA] text-slate-900 flex">
+        <div
+            v-if="mobileMenuOpen"
+            class="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-[2px] lg:hidden"
+            @click="mobileMenuOpen = false"
+        />
+
+        <div
+            v-if="notificationsOpen"
+            class="fixed inset-0 z-20"
+            @click="notificationsOpen = false"
+        />
+
+        <aside
+            class="fixed inset-y-0 left-0 z-50 w-68 bg-gradient-to-b from-[#071120] via-[#0B1B33] to-[#081224] text-slate-200 border-r border-slate-800/80 flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 shrink-0 shadow-xl lg:shadow-none"
+            :class="mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'"
+        >
+            <div class="px-5 h-16 bg-white logo-surface border-b border-slate-200/90 flex items-center justify-between gap-2 shrink-0">
+                <Link :href="isAdmin ? '/' : '/client'" class="flex items-center min-w-0">
+                    <img
+                        :src="magellanLogoFull"
+                        alt="Magellan Solutions"
+                        class="h-9 w-auto object-contain"
+                    />
+                </Link>
+
+                <button
+                    type="button"
+                    class="lg:hidden text-slate-500 hover:text-slate-900 p-1 cursor-pointer"
+                    aria-label="Close menu"
+                    @click="mobileMenuOpen = false"
+                >
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+
+            <div class="px-5 py-3 border-b border-white/[0.08] bg-white/[0.03]">
+                <div class="text-[11px] font-semibold uppercase tracking-[0.14em] text-sky-400">
+                    Library Management
+                </div>
+                <div class="text-[11px] text-slate-400 mt-0.5">
+                    {{ isAdmin ? 'Administration Workspace' : 'Client Member Portal' }}
+                </div>
+            </div>
+
+            <nav class="flex-1 px-3 py-5 space-y-6 overflow-y-auto">
+                <div v-for="section in navSections" :key="section.heading">
+                    <div class="px-3 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400/90">
+                        {{ section.heading }}
+                    </div>
+                    <div class="space-y-1">
+                        <Link
+                            v-for="item in section.items"
+                            :key="item.href"
+                            :href="item.href"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all border-l-2"
+                            :class="
+                                isActive(item.href)
+                                    ? 'bg-gradient-to-r from-sky-500/20 to-cyan-500/5 text-white border-sky-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                                    : 'text-slate-300/90 border-transparent hover:bg-white/[0.06] hover:text-white'
+                            "
+                        >
+                            <svg
+                                v-if="item.icon === 'dashboard'"
+                                class="w-4 h-4 shrink-0"
+                                :class="isActive(item.href) ? 'text-sky-400' : 'text-slate-400'"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.75"
+                                viewBox="0 0 24 24"
+                            >
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 2.25 0 0 1 13.5 18v-2.25Z" />
+                            </svg>
+
+                            <svg
+                                v-else-if="item.icon === 'reports'"
+                                class="w-4 h-4 shrink-0"
+                                :class="isActive(item.href) ? 'text-sky-400' : 'text-slate-400'"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.75"
+                                viewBox="0 0 24 24"
+                            >
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
+                            </svg>
+
+                            <svg
+                                v-else-if="item.icon === 'books'"
+                                class="w-4 h-4 shrink-0"
+                                :class="isActive(item.href) ? 'text-sky-400' : 'text-slate-400'"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.75"
+                                viewBox="0 0 24 24"
+                            >
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
+                            </svg>
+
+                            <svg
+                                v-else-if="item.icon === 'add-book'"
+                                class="w-4 h-4 shrink-0"
+                                :class="isActive(item.href) ? 'text-sky-400' : 'text-slate-400'"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.75"
+                                viewBox="0 0 24 24"
+                            >
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v6m3-3H9m12 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+                            </svg>
+
+                            <svg
+                                v-else-if="item.icon === 'borrowings'"
+                                class="w-4 h-4 shrink-0"
+                                :class="isActive(item.href) ? 'text-sky-400' : 'text-slate-400'"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.75"
+                                viewBox="0 0 24 24"
+                            >
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
+                            </svg>
+
+                            <svg
+                                v-else-if="item.icon === 'borrowers'"
+                                class="w-4 h-4 shrink-0"
+                                :class="isActive(item.href) ? 'text-sky-400' : 'text-slate-400'"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.75"
+                                viewBox="0 0 24 24"
+                            >
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 0 0 3.741-.479 3 3 0 0 0-4.682-2.72m.94 3.198.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0 1 12 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 0 1 6 18.719m12 0a5.971 5.971 0 0 0-.941-3.197m0 0A5.995 5.995 0 0 0 12 12.75a5.995 5.995 0 0 0-5.058 2.772m0 0a3 3 0 0 0-4.681 2.72 8.986 8.986 0 0 0 3.74.477m.94-3.197a5.971 5.971 0 0 0-.94 3.197M15 6.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 3a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Zm-13.5 0a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z" />
+                            </svg>
+
+                            <svg
+                                v-else-if="item.icon === 'calendar'"
+                                class="w-4 h-4 shrink-0"
+                                :class="isActive(item.href) ? 'text-sky-400' : 'text-slate-400'"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.75"
+                                viewBox="0 0 24 24"
+                            >
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5" />
+                            </svg>
+
+                            <svg
+                                v-else-if="item.icon === 'categories'"
+                                class="w-4 h-4 shrink-0"
+                                :class="isActive(item.href) ? 'text-sky-400' : 'text-slate-400'"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.75"
+                                viewBox="0 0 24 24"
+                            >
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9.568 3H5.25A2.25 2.25 0 0 0 3 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 0 0 5.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 0 0 9.568 3Z" />
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M6 6h.008v.008H6V6Z" />
+                            </svg>
+
+                            <svg
+                                v-else-if="item.icon === 'fines'"
+                                class="w-4 h-4 shrink-0"
+                                :class="isActive(item.href) ? 'text-sky-400' : 'text-slate-400'"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.75"
+                                viewBox="0 0 24 24"
+                            >
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+                            </svg>
+
+                            <svg
+                                v-else-if="item.icon === 'faqs'"
+                                class="w-4 h-4 shrink-0"
+                                :class="isActive(item.href) ? 'text-sky-400' : 'text-slate-400'"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.75"
+                                viewBox="0 0 24 24"
+                            >
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 5.25h.008v.008H12v-.008Z" />
+                            </svg>
+
+                            <svg
+                                v-else-if="item.icon === 'profile'"
+                                class="w-4 h-4 shrink-0"
+                                :class="isActive(item.href) ? 'text-sky-400' : 'text-slate-400'"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.75"
+                                viewBox="0 0 24 24"
+                            >
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M17.982 18.725A7.488 7.488 0 0 0 12 15.75a7.488 7.488 0 0 0-5.982 2.975m11.963 0a9 9 0 1 0-11.963 0m11.963 0A8.966 8.966 0 0 1 12 21a8.966 8.966 0 0 1-5.982-2.275M15 9.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+                            </svg>
+
+                            <svg
+                                v-else
+                                class="w-4 h-4 shrink-0"
+                                :class="isActive(item.href) ? 'text-sky-400' : 'text-slate-400'"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.75"
+                                viewBox="0 0 24 24"
+                            >
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z" />
+                            </svg>
+
+                            <span>{{ item.label }}</span>
+                        </Link>
+                    </div>
+                </div>
+            </nav>
+
+            <div v-if="authUser" class="p-4 border-t border-white/[0.08] bg-black/25 space-y-3">
+                <Link href="/profile" class="flex items-center gap-3 group">
+                    <div class="w-9 h-9 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-semibold flex items-center justify-center shrink-0 overflow-hidden">
+                        <img
+                            v-if="authUser.avatar_url"
+                            :src="authUser.avatar_url"
+                            :alt="authUser.name"
+                            class="w-full h-full object-cover"
+                        />
+                        <span v-else>{{ userInitials }}</span>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <div class="text-[13px] font-medium text-white truncate group-hover:text-sky-300 transition-colors">
+                            {{ authUser.name }}
+                        </div>
+                        <div class="text-[11px] text-slate-400 truncate">{{ authUser.email }}</div>
+                    </div>
+                </Link>
+
+                <div class="flex items-center justify-between gap-2 text-[11px]">
+                    <span
+                        class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-semibold uppercase tracking-wider border whitespace-nowrap"
+                        :class="
+                            isAdmin
+                                ? 'border-sky-400/30 bg-sky-500/10 text-sky-300'
+                                : 'border-white/10 bg-white/5 text-slate-300'
+                        "
+                    >
+                        <span class="w-1.5 h-1.5 rounded-full" :class="isAdmin ? 'bg-sky-400' : 'bg-emerald-400'" />
+                        {{ isAdmin ? 'Administrator' : 'Member' }}
+                    </span>
+                    <span v-if="authUser.member_code" class="font-mono text-slate-400 whitespace-nowrap">
+                        {{ authUser.member_code }}
+                    </span>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <Link
+                        href="/profile"
+                        class="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-white/10 bg-white/[0.05] text-xs font-medium text-slate-200 hover:bg-white/[0.1] hover:text-white transition-colors"
+                    >
+                        <span>Profile</span>
+                    </Link>
+                    <button
+                        type="button"
+                        class="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border border-white/10 bg-white/[0.05] text-xs font-medium text-slate-200 hover:bg-rose-500/20 hover:border-rose-400/30 hover:text-white transition-colors cursor-pointer"
+                        @click="logout"
+                    >
+                        <span>Sign Out</span>
+                    </button>
+                </div>
+            </div>
+        </aside>
+
+        <div class="flex-1 min-w-0 flex flex-col">
+            <header class="bg-white/90 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30">
+                <div class="px-4 sm:px-8 h-16 flex items-center justify-between gap-4 max-w-7xl w-full mx-auto">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <button
+                            type="button"
+                            class="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                            aria-label="Open menu"
+                            @click="mobileMenuOpen = true"
+                        >
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+                            </svg>
+                        </button>
+                        <div class="min-w-0">
+                            <h1 class="text-base sm:text-lg font-semibold text-slate-900 tracking-tight truncate">
+                                {{ title }}
+                            </h1>
+                            <p v-if="subtitle" class="text-xs text-slate-500 truncate">
+                                {{ subtitle }}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-2.5 shrink-0">
+                        <span class="hidden sm:inline-flex items-center px-3 py-1 rounded-full bg-slate-100 text-slate-600 text-xs font-medium whitespace-nowrap">
+                            {{ formattedDate }}
+                        </span>
+
+                        <ThemeToggle />
+
+                        <div v-if="authUser" class="relative">
+                            <button
+                                type="button"
+                                class="relative p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 cursor-pointer transition-colors"
+                                aria-label="Notifications"
+                                @click="notificationsOpen = !notificationsOpen"
+                            >
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" />
+                                </svg>
+                                <span
+                                    v-if="unreadCount > 0"
+                                    class="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow-xs"
+                                >
+                                    {{ unreadCount > 9 ? '9+' : unreadCount }}
+                                </span>
+                            </button>
+
+                            <div
+                                v-if="notificationsOpen"
+                                class="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border border-slate-200 bg-white shadow-2xl z-50 overflow-hidden"
+                            >
+                                <div class="px-4 py-3 border-b border-slate-200/80 bg-slate-50/70 flex items-center justify-between">
+                                    <div class="text-xs font-semibold uppercase tracking-wider text-slate-700">
+                                        Notifications
+                                        <span v-if="unreadCount > 0" class="ml-1 text-rose-600">({{ unreadCount }})</span>
+                                    </div>
+                                    <button
+                                        v-if="unreadCount > 0"
+                                        type="button"
+                                        class="text-xs font-medium text-sky-700 hover:text-sky-900 underline underline-offset-4 cursor-pointer"
+                                        @click="markAllAsRead"
+                                    >
+                                        Mark all read
+                                    </button>
+                                </div>
+
+                                <div class="max-h-80 overflow-y-auto divide-y divide-slate-200/80">
+                                    <button
+                                        v-for="item in notifications"
+                                        :key="item.id"
+                                        type="button"
+                                        class="w-full text-left px-4 py-3 hover:bg-slate-50 transition-colors flex items-start gap-3 cursor-pointer"
+                                        :class="item.is_read ? 'bg-white' : 'bg-sky-50/40'"
+                                        @click="openNotification(item)"
+                                    >
+                                        <span
+                                            class="mt-1.5 w-2 h-2 rounded-full shrink-0"
+                                            :class="
+                                                item.is_read
+                                                    ? 'bg-slate-300'
+                                                    : item.type === 'return_requested' || item.type === 'borrow_requested'
+                                                        ? 'bg-amber-500'
+                                                        : item.type === 'return_confirmed' || item.type === 'borrow_confirmed'
+                                                            ? 'bg-emerald-600'
+                                                            : 'bg-sky-600'
+                                            "
+                                        />
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex items-center justify-between gap-2">
+                                                <span class="text-xs font-semibold text-slate-900">{{ item.title }}</span>
+                                                <span class="text-[11px] text-slate-400 shrink-0">{{ item.created_at }}</span>
+                                            </div>
+                                            <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">{{ item.message }}</p>
+                                        </div>
+                                    </button>
+
+                                    <div v-if="notifications.length === 0" class="px-4 py-8 text-center text-xs text-slate-500">
+                                        No notifications yet.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <Link
+                            v-if="authUser"
+                            href="/profile"
+                            title="Edit Profile"
+                            class="w-8 h-8 rounded-full border border-slate-200 bg-slate-100 overflow-hidden flex items-center justify-center text-[11px] font-semibold text-slate-700 hover:ring-2 hover:ring-sky-500/30 transition-all"
+                        >
+                            <img
+                                v-if="authUser.avatar_url"
+                                :src="authUser.avatar_url"
+                                :alt="authUser.name"
+                                class="w-full h-full object-cover"
+                            />
+                            <span v-else>{{ userInitials }}</span>
+                        </Link>
+                    </div>
+                </div>
+            </header>
+
+            <main class="flex-1 px-4 sm:px-8 py-7 max-w-7xl w-full mx-auto">
+                <div
+                    v-if="showFlash && flashSuccess"
+                    class="mb-6 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/90 px-4 py-3 text-sm text-emerald-900 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+                >
+                    <div class="flex items-center gap-2.5">
+                        <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+                        </svg>
+                        <span>{{ flashSuccess }}</span>
+                    </div>
+                    <button
+                        type="button"
+                        class="text-xs font-semibold text-emerald-700 hover:text-emerald-950 cursor-pointer"
+                        @click="showFlash = false"
+                    >
+                        Dismiss
+                    </button>
+                </div>
+
+                <div
+                    v-if="showFlash && flashError"
+                    class="mb-6 flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/90 px-4 py-3 text-sm text-rose-900 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+                >
+                    <div class="flex items-center gap-2.5">
+                        <svg class="w-4 h-4 text-rose-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
+                        </svg>
+                        <span>{{ flashError }}</span>
+                    </div>
+                    <button
+                        type="button"
+                        class="text-xs font-semibold text-rose-700 hover:text-rose-950 cursor-pointer"
+                        @click="showFlash = false"
+                    >
+                        Dismiss
+                    </button>
+                </div>
+
+                <slot />
+            </main>
+        </div>
+    </div>
+</template>

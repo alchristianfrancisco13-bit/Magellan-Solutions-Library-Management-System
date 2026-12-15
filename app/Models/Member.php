@@ -1,0 +1,68 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\MemberStatus;
+use Database\Factories\MemberFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+#[Fillable([
+    'user_id',
+    'member_code',
+    'name',
+    'email',
+    'phone',
+    'address',
+    'status',
+    'joined_at',
+])]
+class Member extends Model
+{
+    /** @use HasFactory<MemberFactory> */
+    use HasFactory;
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'status' => MemberStatus::class,
+            'joined_at' => 'date',
+        ];
+    }
+
+    /**
+     * Get the user account linked to this member.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Get the borrowing records for this member.
+     *
+     * @return HasMany<Borrowing, $this>
+     */
+    public function borrowings(): HasMany
+    {
+        return $this->hasMany(Borrowing::class);
+    }
+
+    /**
+     * Determine whether this member is active and allowed to borrow books.
+     */
+    public function isActive(): bool
+    {
+        return $this->status === MemberStatus::Active;
+    }
+}
