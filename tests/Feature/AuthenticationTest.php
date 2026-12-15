@@ -4,9 +4,13 @@ namespace Tests\Feature;
 
 use App\Enums\MemberStatus;
 use App\Enums\UserRole;
+use App\Mail\LoginCodeMail;
+use App\Models\LoginCode;
 use App\Models\Member;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class AuthenticationTest extends TestCase
@@ -18,10 +22,13 @@ class AuthenticationTest extends TestCase
         $this->get('/')->assertRedirect('/login');
         $this->get('/client')->assertRedirect('/login');
         $this->get('/books')->assertRedirect('/login');
+        $this->get('/login/code')->assertRedirect('/login');
     }
 
-    public function test_client_can_sign_up_and_linked_member_is_created(): void
+    public function test_client_sign_up_and_two_step_email_login_code_flow(): void
     {
+        Mail::fake();
+
         $response = $this->post('/register', [
             'name' => 'Maria Clara',
             'email' => 'maria.clara@example.com',
@@ -45,12 +52,41 @@ class AuthenticationTest extends TestCase
         $this->post('/login', [
             'email' => 'maria.clara@example.com',
             'password' => 'password123',
+        ])->assertRedirect('/login/code');
+
+        $this->assertGuest();
+
+        $sentCode = '';
+        Mail::assertSent(LoginCodeMail::class, function (LoginCodeMail $mail) use ($user, &$sentCode): bool {
+            $sentCode = $mail->code;
+
+            return $mail->hasTo($user->email) && strlen($mail->code) === 6;
+        });
+
+        $this->get('/login/code')
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Auth/VerifyLoginCode')
+                ->where('email', 'ma***@example.com')
+            );
+
+        $this->post('/login/code', [
+            'code' => '000000',
+        ])->assertSessionHasErrors('code');
+        $this->assertGuest();
+
+        $this->post('/login/code', [
+            'code' => $sentCode,
         ])->assertRedirect('/client');
+
         $this->assertAuthenticatedAs($user);
+        $this->assertSame(0, LoginCode::where('user_id', $user->id)->count());
     }
 
-    public function test_admin_and_client_redirect_to_their_respective_workspaces_on_login(): void
+    public function test_admin_signs_in_directly_while_client_can_resend_or_cancel_code(): void
     {
+        Mail::fake();
+
         $admin = User::factory()->admin()->create([
             'email' => 'admin@example.com',
             'password' => 'password',
@@ -65,6 +101,8 @@ class AuthenticationTest extends TestCase
             'email' => $admin->email,
             'password' => 'password',
         ])->assertRedirect('/');
+        $this->assertAuthenticatedAs($admin);
+        Mail::assertNotSent(LoginCodeMail::class);
 
         $this->post('/logout')->assertRedirect('/login');
         $this->assertGuest();
@@ -72,6 +110,74 @@ class AuthenticationTest extends TestCase
         $this->post('/login', [
             'email' => $client->email,
             'password' => 'password',
+        ])->assertRedirect('/login/code');
+        $this->assertGuest();
+
+        $this->post('/login/code/resend')
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $latestCode = '';
+        Mail::assertSent(LoginCodeMail::class, 2);
+        Mail::assertSent(LoginCodeMail::class, function (LoginCodeMail $mail) use ($client, &$latestCode): bool {
+            if ($mail->hasTo($client->email)) {
+                $latestCode = $mail->code;
+
+                return true;
+            }
+
+            return false;
+        });
+
+        $this->post('/login/code', [
+            'code' => $latestCode,
         ])->assertRedirect('/client');
+        $this->assertAuthenticatedAs($client);
+
+        $this->post('/logout')->assertRedirect('/login');
+
+        $this->post('/login', [
+            'email' => $client->email,
+            'password' => 'password',
+        ])->assertRedirect('/login/code');
+
+        $this->post('/login/code/cancel')->assertRedirect('/login');
+        $this->assertSame(0, LoginCode::where('user_id', $client->id)->count());
+        $this->get('/login/code')->assertRedirect('/login');
+    }
+
+    public function test_expired_login_code_is_rejected_and_clears_challenge(): void
+    {
+        Mail::fake();
+
+        $client = User::factory()->create([
+            'email' => 'expired@example.com',
+            'password' => 'password',
+        ]);
+
+        $this->post('/login', [
+            'email' => $client->email,
+            'password' => 'password',
+        ])->assertRedirect('/login/code');
+
+        $code = '';
+        Mail::assertSent(LoginCodeMail::class, function (LoginCodeMail $mail) use (&$code): bool {
+            $code = $mail->code;
+
+            return true;
+        });
+
+        LoginCode::where('user_id', $client->id)->update([
+            'expires_at' => now()->subMinute(),
+        ]);
+
+        $this->post('/login/code', [
+            'code' => $code,
+        ])
+            ->assertRedirect('/login')
+            ->assertSessionHas('error');
+
+        $this->assertGuest();
+        $this->assertSame(0, LoginCode::where('user_id', $client->id)->count());
     }
 }

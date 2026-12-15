@@ -7,12 +7,14 @@ use App\Enums\MemberStatus;
 use App\Models\Book;
 use App\Models\Borrowing;
 use App\Models\Category;
+use App\Models\LibrarySetting;
 use App\Models\Member;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportController extends Controller
 {
@@ -68,6 +70,34 @@ class ReportController extends Controller
         }
 
         return $pdf->download($filename);
+    }
+
+    /**
+     * Stream the currently filtered admin report as an Excel-compatible CSV file.
+     */
+    public function csv(Request $request): StreamedResponse
+    {
+        $report = $this->buildReportData($request);
+        $filename = sprintf('magellan-%s-report-%s.csv', $report['type'], now()->format('Y-m-d'));
+
+        return response()->stream(function () use ($report): void {
+            $output = fopen('php://output', 'w');
+            if ($output === false) {
+                return;
+            }
+
+            fwrite($output, "\xEF\xBB\xBF");
+            fputcsv($output, $report['columns']);
+
+            foreach ($report['rows'] as $row) {
+                fputcsv($output, $row['cells']);
+            }
+
+            fclose($output);
+        }, 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+        ]);
     }
 
     /**
@@ -156,7 +186,7 @@ class ReportController extends Controller
                     $borrowing->due_at->toDateString(),
                     $borrowing->returned_at?->toDateString() ?? ($borrowing->return_requested_at ? 'Req: '.$borrowing->return_requested_at->toDateString() : '—'),
                     $statusLabel,
-                    '$'.number_format($fine, 2),
+                    LibrarySetting::formatMoney($fine),
                 ],
                 'fine' => $fine,
                 'status' => $borrowing->status->value,
@@ -179,7 +209,7 @@ class ReportController extends Controller
                 ['label' => 'Total Records', 'value' => (string) count($rows)],
                 ['label' => 'Active / Return Pending', 'value' => (string) $activeCount],
                 ['label' => 'Confirmed Returns', 'value' => (string) $returnedCount],
-                ['label' => 'Total Fines', 'value' => '$'.number_format($totalFines, 2)],
+                ['label' => 'Total Fines', 'value' => LibrarySetting::formatMoney($totalFines)],
             ],
         ];
     }
@@ -226,12 +256,14 @@ class ReportController extends Controller
         $accruingTotal = 0.00;
         $recordedTotal = 0.00;
 
-        $rows = $records->map(function (Borrowing $borrowing) use (&$accruingTotal, &$recordedTotal): array {
+        $dailyRate = (float) LibrarySetting::current()['daily_fine_rate'];
+
+        $rows = $records->map(function (Borrowing $borrowing) use (&$accruingTotal, &$recordedTotal, $dailyRate): array {
             $isActive = in_array($borrowing->status, [BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested], true);
             $fine = $isActive ? $borrowing->calculateFine() : (float) $borrowing->fine_amount;
             $daysLate = $isActive
                 ? $borrowing->overdueDays()
-                : (Borrowing::DAILY_FINE_RATE > 0 ? (int) round($fine / Borrowing::DAILY_FINE_RATE) : 0);
+                : ($dailyRate > 0 ? (int) round($fine / $dailyRate) : 0);
 
             if ($isActive) {
                 $accruingTotal += $fine;
@@ -248,8 +280,10 @@ class ReportController extends Controller
                     $borrowing->due_at->toDateString(),
                     $borrowing->returned_at?->toDateString() ?? ($borrowing->return_requested_at ? 'Req: '.$borrowing->return_requested_at->toDateString() : 'Still Out'),
                     $daysLate.' '.($daysLate === 1 ? 'day' : 'days'),
-                    $isActive ? 'Accruing Overdue' : 'Recorded on Return',
-                    '$'.number_format($fine, 2),
+                    $isActive
+                        ? 'Accruing Overdue'
+                        : ($borrowing->isFinePaid() ? 'Paid ('.$borrowing->fine_receipt_number.')' : 'Unpaid (Returned)'),
+                    LibrarySetting::formatMoney($fine),
                 ],
             ];
         })->values()->all();
@@ -263,9 +297,9 @@ class ReportController extends Controller
             'rows' => $rows,
             'metrics' => [
                 ['label' => 'Fine Records', 'value' => (string) count($rows)],
-                ['label' => 'Accruing Overdue', 'value' => '$'.number_format($accruingTotal, 2)],
-                ['label' => 'Recorded Return Fines', 'value' => '$'.number_format($recordedTotal, 2)],
-                ['label' => 'Combined Penalties', 'value' => '$'.number_format($accruingTotal + $recordedTotal, 2)],
+                ['label' => 'Accruing Overdue', 'value' => LibrarySetting::formatMoney($accruingTotal)],
+                ['label' => 'Recorded Return Fines', 'value' => LibrarySetting::formatMoney($recordedTotal)],
+                ['label' => 'Combined Penalties', 'value' => LibrarySetting::formatMoney($accruingTotal + $recordedTotal)],
             ],
         ];
     }
@@ -360,7 +394,7 @@ class ReportController extends Controller
                 ucfirst($member->status->value),
                 (string) $member->borrowings_count,
                 (string) $member->active_borrowings_count,
-                '$'.number_format((float) ($member->recorded_fines_sum ?? 0), 2),
+                LibrarySetting::formatMoney($member->recorded_fines_sum ?? 0),
             ],
         ])->values()->all();
 

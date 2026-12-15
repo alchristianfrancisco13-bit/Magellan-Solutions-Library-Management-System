@@ -9,4 +9,5 @@ enum BorrowingStatus: string
     case ReturnRequested = 'return_requested';
     case Returned = 'returned';
     case Rejected = 'rejected';
+    case Cancelled = 'cancelled';
 }

@@ -245,10 +245,15 @@ const submit = () => {
                         </button>
                     </form>
 
-                    <div class="pt-3 border-t border-slate-200/80 text-center text-xs text-slate-600">
-                        Already registered?
-                        <Link href="/login" class="font-semibold text-sky-700 hover:text-sky-900 hover:underline underline-offset-4 ml-1">
-                            Sign In Instead
+                    <div class="pt-3 border-t border-slate-200/80 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-600">
+                        <div>
+                            Already registered?
+                            <Link href="/login" class="font-semibold text-sky-700 hover:text-sky-900 hover:underline underline-offset-4 ml-1">
+                                Sign In Instead
+                            </Link>
+                        </div>
+                        <Link href="/explore" class="font-semibold text-slate-600 hover:text-sky-700 hover:underline">
+                            Browse Public Catalog &rarr;
                         </Link>
                     </div>
                 </div>

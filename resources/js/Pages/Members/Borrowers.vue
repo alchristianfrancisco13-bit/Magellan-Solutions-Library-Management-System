@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
+import { useCurrency } from '../../composables/useCurrency';
 
 const props = defineProps({
     borrowers: {
@@ -44,7 +45,7 @@ const resetFilters = () => {
     applyFilters();
 };
 
-const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
+const { formatCurrency } = useCurrency();
 </script>
 
 <template>

@@ -6,6 +6,7 @@ use App\Enums\BorrowingStatus;
 use App\Enums\MemberStatus;
 use App\Http\Requests\StoreMemberRequest;
 use App\Http\Requests\UpdateMemberRequest;
+use App\Models\ActivityLog;
 use App\Models\Borrowing;
 use App\Models\Member;
 use Illuminate\Http\RedirectResponse;
@@ -225,11 +226,21 @@ class MemberController extends Controller
         $nextNumber = ((int) Member::max('id')) + 1001;
         $memberCode = trim((string) ($validated['member_code'] ?? ''));
 
-        Member::create([
+        $member = Member::create([
             ...$validated,
             'member_code' => $memberCode !== '' ? $memberCode : 'LIB-'.str_pad((string) $nextNumber, 4, '0', STR_PAD_LEFT),
             'joined_at' => $validated['joined_at'] ?? now()->toDateString(),
         ]);
+
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'created',
+            subjectType: 'Member',
+            subjectId: $member->id,
+            subjectLabel: $member->name,
+            description: sprintf('Registered member %s (%s) as %s.', $member->name, $member->member_code, $member->status->value),
+            metadata: ['member_code' => $member->member_code, 'status' => $member->status->value],
+        );
 
         return redirect()->route('members.index')->with('success', 'Library member registered.');
     }
@@ -239,9 +250,22 @@ class MemberController extends Controller
      */
     public function update(UpdateMemberRequest $request, Member $member): RedirectResponse
     {
+        $previousStatus = $member->status->value;
+        $newStatus = (string) $request->validated('status');
+
         $member->update([
-            'status' => $request->validated('status'),
+            'status' => $newStatus,
         ]);
+
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'status_updated',
+            subjectType: 'Member',
+            subjectId: $member->id,
+            subjectLabel: $member->name,
+            description: sprintf('Updated member %s (%s) status from %s to %s.', $member->name, $member->member_code, $previousStatus, $newStatus),
+            metadata: ['from' => $previousStatus, 'to' => $newStatus],
+        );
 
         return redirect()->route('members.index')->with('success', 'Member status updated successfully.');
     }
@@ -249,7 +273,7 @@ class MemberController extends Controller
     /**
      * Remove the specified member from storage.
      */
-    public function destroy(Member $member): RedirectResponse
+    public function destroy(Request $request, Member $member): RedirectResponse
     {
         $hasActiveBorrowings = $member->borrowings()
             ->whereIn('status', [BorrowingStatus::Pending, BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested])
@@ -259,7 +283,21 @@ class MemberController extends Controller
             return redirect()->route('members.index')->with('error', 'Cannot delete a member who currently has unreturned books.');
         }
 
+        $memberId = $member->id;
+        $memberName = $member->name;
+        $memberCode = $member->member_code;
+
         $member->delete();
+
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'deleted',
+            subjectType: 'Member',
+            subjectId: $memberId,
+            subjectLabel: $memberName,
+            description: sprintf('Removed member %s (%s).', $memberName, $memberCode),
+            metadata: ['member_code' => $memberCode],
+        );
 
         return redirect()->route('members.index')->with('success', 'Member removed.');
     }

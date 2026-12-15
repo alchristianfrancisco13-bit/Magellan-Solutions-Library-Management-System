@@ -62,6 +62,36 @@ class Book extends Model
     }
 
     /**
+     * Get the waitlist reservations for this book.
+     *
+     * @return HasMany<BookReservation, $this>
+     */
+    public function reservations(): HasMany
+    {
+        return $this->hasMany(BookReservation::class);
+    }
+
+    /**
+     * Get the member reviews for this book.
+     *
+     * @return HasMany<BookReview, $this>
+     */
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(BookReview::class);
+    }
+
+    /**
+     * Get wishlist entries for this book.
+     *
+     * @return HasMany<BookWishlist, $this>
+     */
+    public function wishlists(): HasMany
+    {
+        return $this->hasMany(BookWishlist::class);
+    }
+
+    /**
      * Determine whether at least one copy is available to borrow.
      */
     public function isAvailable(): bool

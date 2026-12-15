@@ -1,8 +1,10 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import DateCalendar from '../../Components/DateCalendar.vue';
+import QrCode from '../../Components/QrCode.vue';
+import { useCurrency } from '../../composables/useCurrency';
 
 const props = defineProps({
     book: {
@@ -12,6 +14,40 @@ const props = defineProps({
     existingLoanStatus: {
         type: String,
         default: null,
+    },
+    isWishlisted: {
+        type: Boolean,
+        default: false,
+    },
+    myReservation: {
+        type: Object,
+        default: null,
+    },
+    waitlistCount: {
+        type: Number,
+        default: 0,
+    },
+    reviews: {
+        type: Array,
+        default: () => [],
+    },
+    myReview: {
+        type: Object,
+        default: null,
+    },
+    ratingSummary: {
+        type: Object,
+        default: () => ({ average: null, count: 0 }),
+    },
+    borrowEligibility: {
+        type: Object,
+        default: () => ({
+            activeLoansCount: 0,
+            maxActiveLoans: 3,
+            unpaidFinesTotal: 0,
+            canBorrow: true,
+            blockReason: null,
+        }),
     },
     dailyFineRate: {
         type: Number,
@@ -28,6 +64,11 @@ const borrowForm = useForm({
     borrowed_at: today,
     due_at: defaultDueDate,
     notes: '',
+});
+
+const reviewForm = useForm({
+    rating: props.myReview?.rating ?? 5,
+    comment: props.myReview?.comment ?? '',
 });
 
 const selectedDays = computed(() => {
@@ -59,7 +100,39 @@ const confirmBorrow = () => {
     });
 };
 
-const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
+const toggleWishlist = () => {
+    router.post(`/client/books/${props.book.id}/wishlist`, {}, { preserveScroll: true });
+};
+
+const reserveBook = () => {
+    router.post(`/client/books/${props.book.id}/reserve`, {}, { preserveScroll: true });
+};
+
+const cancelReservation = () => {
+    if (!props.myReservation) {
+        return;
+    }
+
+    router.delete(`/client/reservations/${props.myReservation.id}`, { preserveScroll: true });
+};
+
+const submitReview = () => {
+    reviewForm.post(`/client/books/${props.book.id}/reviews`, {
+        preserveScroll: true,
+    });
+};
+
+const deleteReview = (reviewId) => {
+    router.delete(`/client/reviews/${reviewId}`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            reviewForm.rating = 5;
+            reviewForm.comment = '';
+        },
+    });
+};
+
+const { formatCurrency } = useCurrency();
 </script>
 
 <template>
@@ -81,32 +154,85 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                     <span>Back to Catalog</span>
                 </Link>
 
-                <span
-                    v-if="existingLoanStatus === 'pending'"
-                    class="px-4 py-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-xs font-semibold"
-                >
-                    Pending Admin Approval
+                <div class="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border text-xs font-semibold cursor-pointer transition-colors"
+                        :class="
+                            isWishlisted
+                                ? 'border-rose-200 bg-rose-50 text-rose-700'
+                                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                        "
+                        @click="toggleWishlist"
+                    >
+                        <svg class="w-4 h-4" :fill="isWishlisted ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z" />
+                        </svg>
+                        <span>{{ isWishlisted ? 'Saved in Wishlist' : 'Save to Wishlist' }}</span>
+                    </button>
+
+                    <span
+                        v-if="existingLoanStatus === 'pending'"
+                        class="px-4 py-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-xs font-semibold"
+                    >
+                        Pending Admin Approval
+                    </span>
+                    <span
+                        v-else-if="existingLoanStatus === 'borrowed' || existingLoanStatus === 'return_requested'"
+                        class="px-4 py-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-700 text-xs font-semibold"
+                    >
+                        Active Loan
+                    </span>
+                    <button
+                        v-else-if="book.available_copies > 0"
+                        type="button"
+                        :disabled="!borrowEligibility.canBorrow"
+                        class="px-5 py-2.5 rounded-lg bg-[#0A1628] text-white text-xs font-semibold uppercase tracking-wide hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs transition-colors"
+                        @click="openBorrowModal"
+                    >
+                        Borrow Book
+                    </button>
+                    <div v-else-if="myReservation" class="flex items-center gap-2">
+                        <span class="px-4 py-2 rounded-lg border border-sky-200 bg-sky-50 text-sky-800 text-xs font-semibold">
+                            {{
+                                myReservation.status === 'notified'
+                                    ? 'Reserved Copy Ready'
+                                    : `Waitlist #${myReservation.queue_position ?? 1}`
+                            }}
+                        </span>
+                        <button
+                            type="button"
+                            class="px-3.5 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 cursor-pointer"
+                            @click="cancelReservation"
+                        >
+                            Cancel Reserve
+                        </button>
+                    </div>
+                    <button
+                        v-else
+                        type="button"
+                        class="px-5 py-2.5 rounded-lg border border-sky-200 bg-sky-50 text-sky-800 text-xs font-semibold uppercase tracking-wide hover:bg-sky-100 cursor-pointer transition-colors"
+                        @click="reserveBook"
+                    >
+                        Reserve / Join Waitlist
+                    </button>
+                </div>
+            </div>
+
+            <div
+                v-if="!borrowEligibility.canBorrow && book.available_copies > 0"
+                class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:text-amber-100 flex flex-wrap items-center justify-between gap-2"
+            >
+                <span>
+                    <span class="font-semibold">Borrowing paused:</span> {{ borrowEligibility.blockReason }}
                 </span>
-                <span
-                    v-else-if="existingLoanStatus === 'borrowed' || existingLoanStatus === 'return_requested'"
-                    class="px-4 py-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-700 text-xs font-semibold"
+                <Link
+                    v-if="borrowEligibility.unpaidFinesTotal > 0"
+                    href="/client/fines"
+                    class="font-semibold text-rose-700 hover:underline"
                 >
-                    Active Loan
-                </span>
-                <button
-                    v-else-if="book.available_copies > 0"
-                    type="button"
-                    class="px-5 py-2.5 rounded-lg bg-[#0A1628] text-white text-xs font-semibold uppercase tracking-wide hover:bg-slate-800 cursor-pointer shadow-xs transition-colors"
-                    @click="openBorrowModal"
-                >
-                    Borrow Book
-                </button>
-                <span
-                    v-else
-                    class="px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-400 text-xs font-semibold"
-                >
-                    Currently Unavailable
-                </span>
+                    View My Fines &rarr;
+                </Link>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -129,7 +255,7 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                         </span>
                     </div>
 
-                    <div class="p-6 flex items-center justify-center bg-slate-50/40">
+                    <div class="p-6 flex flex-col items-center justify-center bg-slate-50/40 space-y-3">
                         <div
                             v-if="book.cover_image_url"
                             class="w-full max-w-72 h-80 rounded-xl border border-slate-200 bg-white p-2.5 flex items-center justify-center shadow-sm"
@@ -149,49 +275,161 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                             </svg>
                             <span>No cover available</span>
                         </div>
+
+                        <div v-if="waitlistCount > 0" class="text-xs text-slate-500">
+                            Waitlist Queue: <span class="font-semibold text-slate-800">{{ waitlistCount }}</span> waiting
+                        </div>
+
+                        <div class="pt-3 border-t border-slate-200/80 w-full flex justify-center">
+                            <QrCode
+                                :value="book.isbn"
+                                :size="108"
+                                :label="`ISBN ${book.isbn}`"
+                            />
+                        </div>
                     </div>
                 </div>
 
-                <div class="lg:col-span-8 bg-white rounded-2xl border border-slate-200/90 shadow-[0_2px_10px_rgba(10,22,40,0.04)] overflow-hidden">
-                    <div class="px-6 py-4 border-b border-slate-200/80 bg-slate-50/70">
-                        <h2 class="text-sm font-semibold text-slate-900">Book Details</h2>
+                <div class="lg:col-span-8 space-y-6">
+                    <div class="bg-white rounded-2xl border border-slate-200/90 shadow-[0_2px_10px_rgba(10,22,40,0.04)] overflow-hidden">
+                        <div class="px-6 py-4 border-b border-slate-200/80 bg-slate-50/70 flex items-center justify-between">
+                            <h2 class="text-sm font-semibold text-slate-900">Book Details</h2>
+                            <div v-if="ratingSummary.average" class="text-xs font-semibold text-amber-700">
+                                ★ {{ ratingSummary.average }} / 5 ({{ ratingSummary.count }} {{ ratingSummary.count === 1 ? 'review' : 'reviews' }})
+                            </div>
+                        </div>
+
+                        <dl class="divide-y divide-slate-200/80 text-sm">
+                            <div class="px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Title</dt>
+                                <dd class="sm:col-span-2 font-semibold text-slate-900">{{ book.title }}</dd>
+                            </div>
+                            <div class="px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Author</dt>
+                                <dd class="sm:col-span-2 text-slate-800">{{ book.author }}</dd>
+                            </div>
+                            <div class="px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Category</dt>
+                                <dd class="sm:col-span-2 text-slate-800">{{ book.category_name || 'General' }}</dd>
+                            </div>
+                            <div class="px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">ISBN</dt>
+                                <dd class="sm:col-span-2 font-mono text-slate-700">{{ book.isbn }}</dd>
+                            </div>
+                            <div class="px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Publisher &amp; Year</dt>
+                                <dd class="sm:col-span-2 text-slate-800">
+                                    {{ book.publisher || '—' }}
+                                    <span v-if="book.published_year"> ({{ book.published_year }})</span>
+                                </dd>
+                            </div>
+                            <div class="px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Shelf Location</dt>
+                                <dd class="sm:col-span-2 font-mono text-slate-700">{{ book.shelf_location || '—' }}</dd>
+                            </div>
+                            <div class="px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Description</dt>
+                                <dd class="sm:col-span-2 text-slate-600 leading-relaxed">
+                                    {{ book.description || 'No description provided for this title.' }}
+                                </dd>
+                            </div>
+                        </dl>
                     </div>
 
-                    <dl class="divide-y divide-slate-200/80 text-sm">
-                        <div class="px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Title</dt>
-                            <dd class="sm:col-span-2 font-semibold text-slate-900">{{ book.title }}</dd>
+                    <div class="bg-white rounded-2xl border border-slate-200/90 shadow-[0_2px_10px_rgba(10,22,40,0.04)] overflow-hidden">
+                        <div class="px-6 py-4 border-b border-slate-200/80 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h2 class="text-sm font-semibold text-slate-900">Ratings &amp; Member Reviews</h2>
+                                <p class="text-xs text-slate-500">Share your 1–5 star rating and feedback for other readers</p>
+                            </div>
+                            <span class="text-xs font-semibold text-amber-700">
+                                {{ ratingSummary.average ? `★ ${ratingSummary.average} (${ratingSummary.count})` : 'No ratings yet' }}
+                            </span>
                         </div>
-                        <div class="px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Author</dt>
-                            <dd class="sm:col-span-2 text-slate-800">{{ book.author }}</dd>
+
+                        <div class="p-6 space-y-6">
+                            <form class="space-y-3 pb-5 border-b border-slate-200/80" @submit.prevent="submitReview">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <label class="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                                        {{ myReview ? 'Update Your Rating' : 'Rate This Book' }}
+                                    </label>
+                                    <div class="flex items-center gap-1">
+                                        <button
+                                            v-for="star in 5"
+                                            :key="star"
+                                            type="button"
+                                            class="p-1 cursor-pointer transition-transform hover:scale-110"
+                                            :aria-label="`Rate ${star} stars`"
+                                            @click="reviewForm.rating = star"
+                                        >
+                                            <svg
+                                                class="w-6 h-6"
+                                                :class="star <= reviewForm.rating ? 'text-amber-400' : 'text-slate-300'"
+                                                fill="currentColor"
+                                                viewBox="0 0 24 24"
+                                            >
+                                                <path d="M12 2.25l2.955 6.086 6.704.974-4.85 4.728 1.145 6.678L12 17.562l-5.954 3.154 1.145-6.678L2.341 9.31l6.704-.974L12 2.25Z" />
+                                            </svg>
+                                        </button>
+                                        <span class="ml-2 text-xs font-semibold text-slate-700">{{ reviewForm.rating }} / 5</span>
+                                    </div>
+                                </div>
+
+                                <textarea
+                                    v-model="reviewForm.comment"
+                                    rows="2"
+                                    placeholder="Write an optional review comment about this book..."
+                                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                                />
+                                <div v-if="reviewForm.errors.rating" class="text-xs text-rose-700">{{ reviewForm.errors.rating }}</div>
+
+                                <div class="flex justify-end">
+                                    <button
+                                        type="submit"
+                                        :disabled="reviewForm.processing"
+                                        class="px-4 py-2 rounded-lg bg-[#0B1324] text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                                    >
+                                        {{ myReview ? 'Update Review' : 'Submit Review' }}
+                                    </button>
+                                </div>
+                            </form>
+
+                            <div class="space-y-3">
+                                <div
+                                    v-for="review in reviews"
+                                    :key="review.id"
+                                    class="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 space-y-1.5"
+                                >
+                                    <div class="flex items-center justify-between gap-2">
+                                        <div class="flex items-center gap-2">
+                                            <span class="text-xs font-semibold text-slate-900">{{ review.member_name }}</span>
+                                            <span class="text-xs text-amber-500 font-semibold">
+                                                {{ '★'.repeat(review.rating) }}{{ '☆'.repeat(5 - review.rating) }}
+                                            </span>
+                                        </div>
+                                        <div class="flex items-center gap-3 text-[11px] text-slate-500">
+                                            <span>{{ review.created_at }}</span>
+                                            <button
+                                                v-if="review.is_own"
+                                                type="button"
+                                                class="text-rose-700 hover:underline font-semibold cursor-pointer"
+                                                @click="deleteReview(review.id)"
+                                            >
+                                                Delete
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <p class="text-xs text-slate-600 leading-relaxed">
+                                        {{ review.comment || 'No written comment.' }}
+                                    </p>
+                                </div>
+
+                                <div v-if="reviews.length === 0" class="text-center py-6 text-xs text-slate-500">
+                                    No reviews yet. Be the first member to rate this title!
+                                </div>
+                            </div>
                         </div>
-                        <div class="px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Category</dt>
-                            <dd class="sm:col-span-2 text-slate-800">{{ book.category_name || 'General' }}</dd>
-                        </div>
-                        <div class="px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">ISBN</dt>
-                            <dd class="sm:col-span-2 font-mono text-slate-700">{{ book.isbn }}</dd>
-                        </div>
-                        <div class="px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Publisher &amp; Year</dt>
-                            <dd class="sm:col-span-2 text-slate-800">
-                                {{ book.publisher || '—' }}
-                                <span v-if="book.published_year"> ({{ book.published_year }})</span>
-                            </dd>
-                        </div>
-                        <div class="px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Shelf Location</dt>
-                            <dd class="sm:col-span-2 font-mono text-slate-700">{{ book.shelf_location || '—' }}</dd>
-                        </div>
-                        <div class="px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Description</dt>
-                            <dd class="sm:col-span-2 text-slate-600 leading-relaxed">
-                                {{ book.description || 'No description provided for this title.' }}
-                            </dd>
-                        </div>
-                    </dl>
+                    </div>
                 </div>
             </div>
         </div>

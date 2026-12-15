@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
+import { useCurrency } from '../../composables/useCurrency';
 
 const props = defineProps({
     borrowings: {
@@ -24,6 +25,10 @@ const props = defineProps({
     pendingReturnsCount: {
         type: Number,
         required: true,
+    },
+    pendingRenewalsCount: {
+        type: Number,
+        default: 0,
     },
     dailyFineRate: {
         type: Number,
@@ -130,14 +135,26 @@ const submitConfirmReturn = () => {
     }
 
     actionForm.patch(`/borrowings/${confirmingReturn.value.id}/return`, {
-        preserveScroll:true,
+        preserveScroll: true,
         onSuccess: () => {
             confirmingReturn.value = null;
         },
     });
 };
 
-const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
+const approveRenewal = (id) => {
+    actionForm.patch(`/borrowings/${id}/approve-renewal`, { preserveScroll: true });
+};
+
+const rejectRenewal = (id) => {
+    actionForm.patch(`/borrowings/${id}/reject-renewal`, { preserveScroll: true });
+};
+
+const markPaidQuick = (id) => {
+    router.patch(`/borrowings/${id}/pay-fine`, { payment_method: 'Cash' }, { preserveScroll: true });
+};
+
+const { formatCurrency } = useCurrency();
 </script>
 
 <template>
@@ -155,6 +172,12 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                 </div>
 
                 <div class="flex flex-wrap gap-2">
+                    <Link
+                        href="/fines"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50 transition-colors"
+                    >
+                        Fines &amp; Payments
+                    </Link>
                     <Link
                         href="/calendar"
                         class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50 transition-colors"
@@ -181,8 +204,10 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                             { label: 'All', value: 'all' },
                             { label: 'Pending Borrow', value: 'pending', count: pendingBorrowsCount },
                             { label: 'Return Pending', value: 'return_requested', count: pendingReturnsCount },
+                            { label: 'Renewals', value: 'renewal_requested', count: pendingRenewalsCount },
                             { label: 'Borrowed', value: 'borrowed' },
                             { label: 'Overdue', value: 'overdue' },
+                            { label: 'Unpaid Fines', value: 'unpaid_fines' },
                             { label: 'Returned', value: 'returned' },
                             { label: 'Declined', value: 'rejected' },
                         ]"
@@ -252,7 +277,18 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                                     <div class="text-slate-800 font-medium">{{ item.member_name }}</div>
                                     <div class="font-mono text-xs text-slate-500">{{ item.member_code }}</div>
                                 </td>
-                                <td class="px-5 py-3.5 text-slate-600 tabular-nums text-xs">{{ item.due_at }}</td>
+                                <td class="px-5 py-3.5 text-slate-600 tabular-nums text-xs">
+                                    <div>{{ item.due_at }}</div>
+                                    <div v-if="item.renewal_status === 'requested'" class="text-[11px] text-amber-700 font-medium mt-0.5">
+                                        Renewal &rarr; {{ item.renewal_requested_due_at }}
+                                        <span v-if="item.renewal_reason" class="block text-slate-500 font-normal">
+                                            "{{ item.renewal_reason }}"
+                                        </span>
+                                    </div>
+                                    <div v-else-if="item.renewal_status === 'approved'" class="text-[11px] text-emerald-700 mt-0.5">
+                                        Renewed ({{ item.renewal_count }}x)
+                                    </div>
+                                </td>
                                 <td class="px-5 py-3.5">
                                     <span
                                         v-if="item.status === 'pending'"
@@ -298,14 +334,18 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                                     </span>
                                 </td>
                                 <td class="px-5 py-3.5 tabular-nums">
-                                    <span
+                                    <div
                                         class="text-xs font-semibold"
-                                        :class="item.estimated_fine > 0 ? 'text-rose-700' : 'text-slate-500'"
+                                        :class="item.estimated_fine > 0 ? (item.fine_paid ? 'text-emerald-700' : 'text-rose-700') : 'text-slate-500'"
                                     >
                                         {{ formatCurrency(item.estimated_fine) }}
-                                    </span>
+                                    </div>
+                                    <div v-if="item.status === 'returned' && item.fine_amount > 0" class="text-[10px] mt-0.5">
+                                        <span v-if="item.fine_paid" class="text-emerald-700 font-semibold">Paid</span>
+                                        <span v-else class="text-rose-700 font-semibold">Unpaid</span>
+                                    </div>
                                 </td>
-                                <td class="px-5 py-3.5 text-right">
+                                <td class="px-5 py-3.5 text-right whitespace-nowrap space-x-1.5">
                                     <button
                                         v-if="item.status === 'pending'"
                                         type="button"
@@ -322,12 +362,47 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                                     >
                                         Confirm Return
                                     </button>
+                                    <template v-else-if="item.status === 'borrowed' && item.renewal_status === 'requested'">
+                                        <button
+                                            type="button"
+                                            class="px-2.5 py-1.5 rounded-md bg-sky-700 text-white text-xs font-medium hover:bg-sky-800 cursor-pointer"
+                                            @click="approveRenewal(item.id)"
+                                        >
+                                            Approve Ext.
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="px-2.5 py-1.5 rounded-md border border-rose-200 bg-rose-50 text-rose-700 text-xs font-medium hover:bg-rose-100 cursor-pointer"
+                                            @click="rejectRenewal(item.id)"
+                                        >
+                                            Decline
+                                        </button>
+                                    </template>
                                     <span v-else-if="item.status === 'borrowed'" class="text-xs text-slate-500">
                                         Awaiting Client Return
                                     </span>
                                     <span v-else-if="item.status === 'rejected'" class="text-xs text-rose-600">
                                         Declined
                                     </span>
+                                    <template v-else-if="item.status === 'returned' && item.fine_amount > 0">
+                                        <a
+                                            v-if="item.fine_paid"
+                                            :href="`/borrowings/${item.id}/receipt?disposition=inline`"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="inline-flex px-2.5 py-1 rounded-md border border-sky-200 bg-sky-50 text-sky-800 text-xs font-medium hover:bg-sky-100"
+                                        >
+                                            Receipt PDF
+                                        </a>
+                                        <button
+                                            v-else
+                                            type="button"
+                                            class="px-2.5 py-1 rounded-md bg-emerald-700 text-white text-xs font-medium hover:bg-emerald-800 cursor-pointer"
+                                            @click="markPaidQuick(item.id)"
+                                        >
+                                            Mark Paid
+                                        </button>
+                                    </template>
                                     <span v-else class="text-xs text-slate-400">Confirmed</span>
                                 </td>
                             </tr>

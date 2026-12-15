@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
+import { useCurrency } from '../../composables/useCurrency';
 
 const props = defineProps({
     month: {
@@ -153,7 +154,7 @@ const badgeClass = (item) => {
     return 'bg-sky-50 text-sky-900 border-sky-200';
 };
 
-const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
+const { formatCurrency } = useCurrency();
 const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 </script>
 

@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import AppLayout from '../Layouts/AppLayout.vue';
+import { useCurrency } from '../composables/useCurrency';
 import magellanIcon from '../../images/magellan-icon.png';
 
 const props = defineProps({
@@ -20,6 +21,18 @@ const props = defineProps({
     categoriesSummary: {
         type: Array,
         required: true,
+    },
+    monthlyTrend: {
+        type: Array,
+        default: () => [],
+    },
+    topBooks: {
+        type: Array,
+        default: () => [],
+    },
+    topBorrowers: {
+        type: Array,
+        default: () => [],
     },
     dailyFineRate: {
         type: Number,
@@ -60,11 +73,26 @@ const confirmBorrow = (id) => {
     router.patch(`/borrowings/${id}/confirm-borrow`, {}, { preserveScroll: true });
 };
 
+const maxMonthlyActivity = computed(() => {
+    const counts = props.monthlyTrend.flatMap((m) => [Number(m.borrowed ?? 0), Number(m.returned ?? 0)]);
+
+    return Math.max(1, ...counts);
+});
+
+const barHeight = (value) => {
+    const count = Number(value ?? 0);
+    if (count <= 0) {
+        return '4%';
+    }
+
+    return `${Math.max(10, Math.round((count / maxMonthlyActivity.value) * 100))}%`;
+};
+
 const returnBook = (id) => {
     router.patch(`/borrowings/${id}/return`, {}, { preserveScroll: true });
 };
 
-const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
+const { formatCurrency } = useCurrency();
 </script>
 
 <template>
@@ -112,6 +140,15 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                             >
                                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                                 {{ stats.pendingReturnsCount }} Return{{ stats.pendingReturnsCount > 1 ? 's' : '' }} to Confirm
+                            </Link>
+
+                            <Link
+                                v-if="stats.pendingRenewalsCount > 0"
+                                href="/borrowings?status=renewal_requested"
+                                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-400/15 border border-sky-400/35 text-[11px] font-semibold text-sky-200 hover:bg-sky-400/25 transition-colors"
+                            >
+                                <span class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
+                                {{ stats.pendingRenewalsCount }} Renewal{{ stats.pendingRenewalsCount > 1 ? 's' : '' }}
                             </Link>
                         </div>
 
@@ -479,6 +516,32 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                                     {{ stats.pendingReturnsCount }}
                                 </span>
                             </Link>
+
+                            <Link
+                                href="/borrowings?status=renewal_requested"
+                                class="flex items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 hover:border-sky-300 hover:bg-sky-50/40 transition-colors"
+                            >
+                                <span class="text-xs font-medium text-slate-700">Loan Renewal Requests</span>
+                                <span
+                                    class="px-2 py-0.5 rounded-full text-xs font-bold tabular-nums"
+                                    :class="stats.pendingRenewalsCount > 0 ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-500'"
+                                >
+                                    {{ stats.pendingRenewalsCount ?? 0 }}
+                                </span>
+                            </Link>
+
+                            <Link
+                                href="/fines?status=unpaid"
+                                class="flex items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 hover:border-rose-300 hover:bg-rose-50/40 transition-colors"
+                            >
+                                <span class="text-xs font-medium text-slate-700">Unpaid Fines Balance</span>
+                                <span
+                                    class="px-2 py-0.5 rounded-full text-xs font-bold tabular-nums"
+                                    :class="(stats.unpaidFinesTotal ?? 0) > 0 ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-500'"
+                                >
+                                    {{ formatCurrency(stats.unpaidFinesTotal ?? 0) }}
+                                </span>
+                            </Link>
                         </div>
                     </div>
 
@@ -533,6 +596,125 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                             <div v-if="categoriesSummary.length === 0" class="py-4 text-xs text-slate-500 text-center">
                                 No categories configured.
                             </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <div class="lg:col-span-6 bg-white rounded-2xl border border-slate-200/90 shadow-[0_2px_10px_rgba(10,22,40,0.04)] overflow-hidden">
+                    <div class="px-5 py-4 border-b border-slate-200/80 flex items-center justify-between bg-slate-50/70">
+                        <div>
+                            <h2 class="text-sm font-semibold text-slate-900">6-Month Circulation Trend</h2>
+                            <p class="text-xs text-slate-500">Monthly checkouts compared with verified returns</p>
+                        </div>
+                        <div class="flex items-center gap-3 text-[11px] font-medium text-slate-600">
+                            <span class="inline-flex items-center gap-1.5">
+                                <span class="w-2.5 h-2.5 rounded-xs bg-sky-500" />
+                                Borrowed
+                            </span>
+                            <span class="inline-flex items-center gap-1.5">
+                                <span class="w-2.5 h-2.5 rounded-xs bg-emerald-500" />
+                                Returned
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="p-5">
+                        <div v-if="monthlyTrend.length > 0" class="grid grid-cols-6 gap-3 items-end">
+                            <div
+                                v-for="month in monthlyTrend"
+                                :key="month.label"
+                                class="flex flex-col items-center gap-2"
+                            >
+                                <div class="flex items-end justify-center gap-1.5 w-full h-36 pt-4 border-b border-slate-200">
+                                    <div
+                                        class="w-3.5 sm:w-4 rounded-t-md bg-sky-500 transition-all"
+                                        :style="{ height: barHeight(month.borrowed) }"
+                                        :title="`${month.label}: ${month.borrowed} borrowed`"
+                                    />
+                                    <div
+                                        class="w-3.5 sm:w-4 rounded-t-md bg-emerald-500 transition-all"
+                                        :style="{ height: barHeight(month.returned) }"
+                                        :title="`${month.label}: ${month.returned} returned`"
+                                    />
+                                </div>
+                                <div class="text-center">
+                                    <div class="text-[11px] font-semibold text-slate-700">{{ month.shortLabel }}</div>
+                                    <div class="text-[10px] text-slate-500 tabular-nums">
+                                        {{ month.borrowed }} / {{ month.returned }}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div v-else class="py-10 text-center text-xs text-slate-500">
+                            No monthly circulation data available yet.
+                        </div>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-3 bg-white rounded-2xl border border-slate-200/90 shadow-[0_2px_10px_rgba(10,22,40,0.04)] overflow-hidden">
+                    <div class="px-5 py-4 border-b border-slate-200/80 flex items-center justify-between bg-slate-50/70">
+                        <h2 class="text-sm font-semibold text-slate-900">Top Borrowed Books</h2>
+                        <Link href="/books" class="text-xs font-semibold text-sky-700 hover:underline">
+                            Catalog
+                        </Link>
+                    </div>
+                    <div class="divide-y divide-slate-200/80">
+                        <Link
+                            v-for="(book, idx) in topBooks"
+                            :key="book.book_id"
+                            :href="`/books/${book.book_id}`"
+                            class="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                        >
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-5 h-5 rounded-md bg-sky-50 border border-sky-200 text-sky-700 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                    {{ idx + 1 }}
+                                </span>
+                                <div class="min-w-0">
+                                    <div class="text-xs font-semibold text-slate-900 truncate">{{ book.title }}</div>
+                                    <div class="text-[11px] text-slate-500 truncate">{{ book.author }}</div>
+                                </div>
+                            </div>
+                            <span class="text-xs font-bold text-slate-700 tabular-nums shrink-0">
+                                {{ book.loans_count }}
+                            </span>
+                        </Link>
+                        <div v-if="topBooks.length === 0" class="px-5 py-8 text-center text-xs text-slate-500">
+                            No loans recorded yet.
+                        </div>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-3 bg-white rounded-2xl border border-slate-200/90 shadow-[0_2px_10px_rgba(10,22,40,0.04)] overflow-hidden">
+                    <div class="px-5 py-4 border-b border-slate-200/80 flex items-center justify-between bg-slate-50/70">
+                        <h2 class="text-sm font-semibold text-slate-900">Most Active Borrowers</h2>
+                        <Link href="/borrowers" class="text-xs font-semibold text-sky-700 hover:underline">
+                            Directory
+                        </Link>
+                    </div>
+                    <div class="divide-y divide-slate-200/80">
+                        <Link
+                            v-for="(borrower, idx) in topBorrowers"
+                            :key="borrower.member_id"
+                            :href="`/members/${borrower.member_id}`"
+                            class="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                        >
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-5 h-5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                    {{ idx + 1 }}
+                                </span>
+                                <div class="min-w-0">
+                                    <div class="text-xs font-semibold text-slate-900 truncate">{{ borrower.name }}</div>
+                                    <div class="text-[11px] font-mono text-slate-500 truncate">{{ borrower.member_code }}</div>
+                                </div>
+                            </div>
+                            <span class="text-xs font-bold text-slate-700 tabular-nums shrink-0">
+                                {{ borrower.loans_count }}
+                            </span>
+                        </Link>
+                        <div v-if="topBorrowers.length === 0" class="px-5 py-8 text-center text-xs text-slate-500">
+                            No active borrowers yet.
                         </div>
                     </div>
                 </div>

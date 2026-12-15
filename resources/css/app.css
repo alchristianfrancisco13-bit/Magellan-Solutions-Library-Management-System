@@ -200,11 +200,14 @@ html.dark .hover\:bg-slate-100:hover {
     background-color: rgba(30, 41, 59, 0.92);
 }
 
-html.dark .hover\:bg-sky-50:hover {
+html.dark .hover\:bg-sky-50:hover,
+html.dark .hover\:bg-sky-50\/40:hover,
+html.dark .hover\:bg-sky-100:hover {
     background-color: rgba(14, 165, 233, 0.22);
 }
 
-html.dark .hover\:bg-emerald-50\/40:hover {
+html.dark .hover\:bg-emerald-50\/40:hover,
+html.dark .hover\:bg-emerald-100:hover {
     background-color: rgba(16, 185, 129, 0.22);
 }
 
@@ -213,6 +216,7 @@ html.dark .hover\:bg-amber-200\/70:hover {
     background-color: rgba(245, 158, 11, 0.24);
 }
 
+html.dark .hover\:bg-rose-50\/40:hover,
 html.dark .hover\:bg-rose-100:hover {
     background-color: rgba(244, 63, 94, 0.24);
 }

@@ -4,6 +4,7 @@ import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import DateCalendar from '../../Components/DateCalendar.vue';
 import Pagination from '../../Components/Pagination.vue';
+import { useCurrency } from '../../composables/useCurrency';
 import magellanIcon from '../../../images/magellan-icon.png';
 
 const props = defineProps({
@@ -22,6 +23,24 @@ const props = defineProps({
     activeBookIds: {
         type: Array,
         required: true,
+    },
+    wishlistBookIds: {
+        type: Array,
+        default: () => [],
+    },
+    reservedBookIds: {
+        type: Array,
+        default: () => [],
+    },
+    borrowEligibility: {
+        type: Object,
+        default: () => ({
+            activeLoansCount: 0,
+            maxActiveLoans: 3,
+            unpaidFinesTotal: 0,
+            canBorrow: true,
+            blockReason: null,
+        }),
     },
     dailyFineRate: {
         type: Number,
@@ -81,6 +100,16 @@ const resetFilters = () => {
 
 const isPendingByMe = (bookId) => props.pendingBookIds.includes(bookId);
 const isBorrowedByMe = (bookId) => props.activeBookIds.includes(bookId);
+const isWishlisted = (bookId) => props.wishlistBookIds.includes(bookId);
+const isReservedByMe = (bookId) => props.reservedBookIds.includes(bookId);
+
+const toggleWishlist = (bookId) => {
+    router.post(`/client/books/${bookId}/wishlist`, {}, { preserveScroll: true });
+};
+
+const reserveBook = (bookId) => {
+    router.post(`/client/books/${bookId}/reserve`, {}, { preserveScroll: true });
+};
 
 const openBorrowConfirmation = (book) => {
     selectedBook.value = book;
@@ -105,7 +134,7 @@ const confirmBorrow = () => {
     });
 };
 
-const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
+const { formatCurrency } = useCurrency();
 </script>
 
 <template>
@@ -148,6 +177,37 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                             Edit Profile
                         </Link>
                     </div>
+                </div>
+            </div>
+
+            <div
+                class="rounded-xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                :class="
+                    borrowEligibility.canBorrow
+                        ? 'bg-white border-slate-200/90 text-slate-600'
+                        : 'bg-amber-50 border-amber-200 text-amber-900 dark:text-amber-100'
+                "
+            >
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-semibold text-slate-900">
+                        Loan Quota: {{ borrowEligibility.activeLoansCount }} / {{ borrowEligibility.maxActiveLoans }} books
+                    </span>
+                    <span v-if="borrowEligibility.blockReason">· {{ borrowEligibility.blockReason }}</span>
+                </div>
+                <div class="flex items-center gap-3 shrink-0">
+                    <Link
+                        v-if="borrowEligibility.unpaidFinesTotal > 0"
+                        href="/client/fines"
+                        class="font-semibold text-rose-700 hover:underline"
+                    >
+                        View Unpaid Fines ({{ formatCurrency(borrowEligibility.unpaidFinesTotal) }})
+                    </Link>
+                    <Link href="/client/wishlist" class="font-semibold text-sky-700 hover:underline">
+                        Wishlist ({{ wishlistBookIds.length }})
+                    </Link>
+                    <Link href="/client/reservations" class="font-semibold text-sky-700 hover:underline">
+                        Waitlist ({{ reservedBookIds.length }})
+                    </Link>
                 </div>
             </div>
 
@@ -234,6 +294,22 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                                 />
                                 {{ book.available_copies }} / {{ book.total_copies }} available
                             </span>
+
+                            <button
+                                type="button"
+                                class="p-1.5 rounded-full border transition-colors cursor-pointer"
+                                :class="
+                                    isWishlisted(book.id)
+                                        ? 'border-rose-200 bg-rose-50 text-rose-600'
+                                        : 'border-slate-200 bg-white text-slate-400 hover:text-rose-600'
+                                "
+                                :title="isWishlisted(book.id) ? 'Remove from Wishlist' : 'Save to Wishlist'"
+                                @click="toggleWishlist(book.id)"
+                            >
+                                <svg class="w-3.5 h-3.5" :fill="isWishlisted(book.id) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z" />
+                                </svg>
+                            </button>
                         </div>
 
                         <div class="flex gap-3.5">
@@ -270,6 +346,9 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                                     {{ book.author }}
                                     <span v-if="book.published_year"> · {{ book.published_year }}</span>
                                 </p>
+                                <div v-if="book.average_rating" class="text-[11px] font-semibold text-amber-700">
+                                    ★ {{ book.average_rating }} ({{ book.reviews_count }} {{ book.reviews_count === 1 ? 'review' : 'reviews' }})
+                                </div>
                                 <p v-if="book.description" class="text-xs text-slate-500 line-clamp-2 pt-0.5">
                                     {{ book.description }}
                                 </p>
@@ -306,17 +385,27 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                             <button
                                 v-else-if="book.available_copies > 0"
                                 type="button"
-                                class="px-3.5 py-1.5 rounded-md bg-[#0B1324] text-white text-xs font-medium hover:bg-slate-800 cursor-pointer transition-colors"
+                                :disabled="!borrowEligibility.canBorrow"
+                                class="px-3.5 py-1.5 rounded-md bg-[#0B1324] text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                                :title="borrowEligibility.blockReason || 'Borrow Book'"
                                 @click="openBorrowConfirmation(book)"
                             >
                                 Borrow Book
                             </button>
                             <span
-                                v-else
-                                class="px-3 py-1.5 rounded-md border border-slate-200 bg-slate-50 text-slate-400 text-xs font-medium"
+                                v-else-if="isReservedByMe(book.id)"
+                                class="px-3 py-1.5 rounded-md border border-sky-200 bg-sky-50 text-sky-800 text-xs font-medium"
                             >
-                                Unavailable
+                                Waitlisted
                             </span>
+                            <button
+                                v-else
+                                type="button"
+                                class="px-3.5 py-1.5 rounded-md border border-sky-200 bg-sky-50 text-sky-800 text-xs font-semibold hover:bg-sky-100 cursor-pointer transition-colors"
+                                @click="reserveBook(book.id)"
+                            >
+                                Reserve
+                            </button>
                         </div>
                     </div>
                 </div>

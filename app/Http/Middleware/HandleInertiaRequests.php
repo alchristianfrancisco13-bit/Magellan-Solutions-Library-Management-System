@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\LibrarySetting;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\DatabaseNotification;
 use Inertia\Middleware;
@@ -60,6 +61,7 @@ class HandleInertiaRequests extends Middleware
                     ];
                 },
             ],
+            'librarySettings' => fn (): array => LibrarySetting::current(),
             'notifications' => function () use ($request): array {
                 $user = $request->user();
 

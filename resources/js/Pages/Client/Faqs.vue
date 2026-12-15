@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { Head, Link } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
+import { useCurrency } from '../../composables/useCurrency';
 
 const props = defineProps({
     dailyFineRate: {
@@ -14,7 +15,8 @@ const search = ref('');
 const selectedCategory = ref('all');
 const openIds = ref(['borrow-how', 'fines-calculation']);
 
-const formattedRate = computed(() => `$${Number(props.dailyFineRate ?? 1).toFixed(2)}`);
+const { formatCurrency } = useCurrency();
+const formattedRate = computed(() => formatCurrency(props.dailyFineRate ?? 1));
 
 const categories = [
     { label: 'All Topics', value: 'all' },

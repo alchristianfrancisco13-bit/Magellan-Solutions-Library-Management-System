@@ -4,17 +4,24 @@ namespace App\Http\Controllers;
 
 use App\Enums\BorrowingStatus;
 use App\Enums\MemberStatus;
+use App\Enums\ReservationStatus;
 use App\Enums\UserRole;
 use App\Http\Requests\StoreBorrowingRequest;
+use App\Models\ActivityLog;
 use App\Models\Book;
+use App\Models\BookReservation;
 use App\Models\Borrowing;
 use App\Models\BorrowReturn;
+use App\Models\LibrarySetting;
 use App\Models\Member;
 use App\Models\User;
 use App\Notifications\LibraryActivityNotification;
+use App\Services\DueDateReminderService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -51,6 +58,9 @@ class BorrowingController extends Controller
             ->when($status === 'return_requested', fn ($query) => $query->where('status', BorrowingStatus::ReturnRequested))
             ->when($status === 'returned', fn ($query) => $query->where('status', BorrowingStatus::Returned))
             ->when($status === 'rejected', fn ($query) => $query->where('status', BorrowingStatus::Rejected))
+            ->when($status === 'cancelled', fn ($query) => $query->where('status', BorrowingStatus::Cancelled))
+            ->when($status === 'renewal_requested', fn ($query) => $query->where('renewal_status', 'requested'))
+            ->when($status === 'unpaid_fines', fn ($query) => $query->where('status', BorrowingStatus::Returned)->where('fine_amount', '>', 0)->whereNull('fine_paid_at'))
             ->when($status === 'overdue', function ($query) use ($today): void {
                 $query->whereIn('status', [BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested])
                     ->whereDate('due_at', '<', $today);
@@ -61,10 +71,10 @@ class BorrowingController extends Controller
             ->through(fn (Borrowing $borrowing): array => [
                 'id' => $borrowing->id,
                 'book_id' => $borrowing->book_id,
-                'book_title' => $borrowing->book?->title ?? 'Unknown Book',
+                'book_title' => $borrowing->book?->title ?? $borrowing->book_title ?? 'Unknown Book',
                 'book_isbn' => $borrowing->book?->isbn ?? '',
                 'member_id' => $borrowing->member_id,
-                'member_name' => $borrowing->member?->name ?? 'Unknown Member',
+                'member_name' => $borrowing->member?->name ?? $borrowing->member_name ?? 'Unknown Member',
                 'member_code' => $borrowing->member?->member_code ?? '',
                 'borrowed_at' => $borrowing->borrowed_at->toDateString(),
                 'due_at' => $borrowing->due_at->toDateString(),
@@ -72,7 +82,15 @@ class BorrowingController extends Controller
                 'returned_at' => $borrowing->returned_at?->toDateString(),
                 'status' => $borrowing->status->value,
                 'is_overdue' => $borrowing->isOverdue(),
+                'renewal_status' => $borrowing->renewal_status ?? 'none',
+                'renewal_requested_due_at' => $borrowing->renewal_requested_due_at?->toDateString(),
+                'renewal_reason' => $borrowing->renewal_reason,
+                'renewal_count' => $borrowing->renewal_count ?? 0,
                 'fine_amount' => (float) $borrowing->fine_amount,
+                'fine_paid' => $borrowing->isFinePaid(),
+                'fine_paid_at' => $borrowing->fine_paid_at?->format('Y-m-d h:i A'),
+                'fine_payment_method' => $borrowing->fine_payment_method,
+                'fine_receipt_number' => $borrowing->fine_receipt_number,
                 'estimated_fine' => in_array($borrowing->status, [BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested], true)
                     ? $borrowing->calculateFine()
                     : (float) $borrowing->fine_amount,
@@ -81,6 +99,7 @@ class BorrowingController extends Controller
 
         $pendingBorrowsCount = Borrowing::where('status', BorrowingStatus::Pending)->count();
         $pendingReturnsCount = Borrowing::where('status', BorrowingStatus::ReturnRequested)->count();
+        $pendingRenewalsCount = Borrowing::where('renewal_status', 'requested')->count();
 
         $availableBooks = Book::query()
             ->where('available_copies', '>', 0)
@@ -98,10 +117,103 @@ class BorrowingController extends Controller
             'activeMembers' => $activeMembers,
             'pendingBorrowsCount' => $pendingBorrowsCount,
             'pendingReturnsCount' => $pendingReturnsCount,
-            'dailyFineRate' => Borrowing::DAILY_FINE_RATE,
+            'pendingRenewalsCount' => $pendingRenewalsCount,
+            'dailyFineRate' => (float) LibrarySetting::current()['daily_fine_rate'],
             'filters' => [
                 'search' => $search,
                 'status' => $status,
+            ],
+        ]);
+    }
+
+    /**
+     * Display the administrator fine payment tracking and receipt history page.
+     */
+    public function fines(Request $request): Response
+    {
+        $status = (string) $request->string('status', 'all');
+        $search = trim((string) $request->string('search'));
+        $today = now()->toDateString();
+
+        $baseQuery = Borrowing::query()
+            ->with(['book:id,title,isbn', 'member:id,name,member_code', 'fineRecordedBy:id,name'])
+            ->where(function ($query) use ($today): void {
+                $query->where(function ($activeOverdue) use ($today): void {
+                    $activeOverdue->whereIn('status', [BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested])
+                        ->whereDate('due_at', '<', $today);
+                })->orWhere(function ($returnedFine): void {
+                    $returnedFine->where('status', BorrowingStatus::Returned)
+                        ->where('fine_amount', '>', 0);
+                });
+            })
+            ->when($search !== '', function ($query) use ($search): void {
+                $query->where(function ($q) use ($search): void {
+                    $q->where('book_title', 'like', "%{$search}%")
+                        ->orWhere('member_name', 'like', "%{$search}%")
+                        ->orWhere('fine_receipt_number', 'like', "%{$search}%");
+                });
+            });
+
+        $records = (clone $baseQuery)
+            ->when($status === 'unpaid', fn ($q) => $q->whereNull('fine_paid_at')->where('status', BorrowingStatus::Returned))
+            ->when($status === 'paid', fn ($q) => $q->whereNotNull('fine_paid_at'))
+            ->when($status === 'accruing', function ($q) use ($today): void {
+                $q->whereIn('status', [BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested])
+                    ->whereDate('due_at', '<', $today);
+            })
+            ->latest('due_at')
+            ->paginate(12)
+            ->withQueryString()
+            ->through(function (Borrowing $borrowing): array {
+                $isActive = in_array($borrowing->status, [BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested], true);
+                $fine = $isActive ? $borrowing->calculateFine() : (float) $borrowing->fine_amount;
+                $overdueDays = $isActive
+                    ? $borrowing->overdueDays()
+                    : (Borrowing::DAILY_FINE_RATE > 0 ? (int) round($fine / Borrowing::DAILY_FINE_RATE) : 0);
+
+                return [
+                    'id' => $borrowing->id,
+                    'book_id' => $borrowing->book_id,
+                    'book_title' => $borrowing->book?->title ?? $borrowing->book_title ?? 'Unknown Book',
+                    'member_id' => $borrowing->member_id,
+                    'member_name' => $borrowing->member?->name ?? $borrowing->member_name ?? 'Unknown Member',
+                    'member_code' => $borrowing->member?->member_code ?? '',
+                    'due_at' => $borrowing->due_at->toDateString(),
+                    'returned_at' => $borrowing->returned_at?->toDateString(),
+                    'status' => $borrowing->status->value,
+                    'overdue_days' => $overdueDays,
+                    'fine_amount' => $fine,
+                    'is_accruing' => $isActive,
+                    'fine_paid' => $borrowing->isFinePaid(),
+                    'fine_paid_at' => $borrowing->fine_paid_at?->format('Y-m-d h:i A'),
+                    'fine_payment_method' => $borrowing->fine_payment_method,
+                    'fine_receipt_number' => $borrowing->fine_receipt_number,
+                    'recorded_by' => $borrowing->fineRecordedBy?->name,
+                ];
+            });
+
+        $returnedFines = Borrowing::query()
+            ->where('status', BorrowingStatus::Returned)
+            ->where('fine_amount', '>', 0)
+            ->get();
+
+        $accruingTotal = round((float) Borrowing::query()
+            ->whereIn('status', [BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested])
+            ->whereDate('due_at', '<', $today)
+            ->get()
+            ->sum(fn (Borrowing $borrowing): float => $borrowing->calculateFine()), 2);
+
+        return Inertia::render('Borrowings/Fines', [
+            'fines' => $records,
+            'summary' => [
+                'unpaidRecordedTotal' => round((float) $returnedFines->whereNull('fine_paid_at')->sum('fine_amount'), 2),
+                'paidTotal' => round((float) $returnedFines->whereNotNull('fine_paid_at')->sum('fine_amount'), 2),
+                'accruingTotal' => $accruingTotal,
+                'paidCount' => $returnedFines->whereNotNull('fine_paid_at')->count(),
+            ],
+            'filters' => [
+                'status' => $status,
+                'search' => $search,
             ],
         ]);
     }
@@ -202,7 +314,10 @@ class BorrowingController extends Controller
         /** @var Member|null $borrowingMember */
         $borrowingMember = null;
 
-        DB::transaction(function () use ($validated, &$createdBorrowing, &$borrowedBook, &$borrowingMember): void {
+        $settings = LibrarySetting::current();
+        $maxActiveBorrowings = (int) $settings['max_active_borrowings'];
+
+        DB::transaction(function () use ($validated, $maxActiveBorrowings, &$createdBorrowing, &$borrowedBook, &$borrowingMember): void {
             $book = Book::lockForUpdate()->findOrFail($validated['book_id']);
             $member = Member::with('user')->findOrFail($validated['member_id']);
 
@@ -218,6 +333,25 @@ class BorrowingController extends Controller
                 ]);
             }
 
+            $unpaidFinesTotal = $member->unpaidFinesTotal();
+            if ($unpaidFinesTotal > 0) {
+                throw ValidationException::withMessages([
+                    'member_id' => sprintf(
+                        'Member has an unpaid fine balance of %s. Settle unpaid fines before issuing a new book.',
+                        LibrarySetting::formatMoney($unpaidFinesTotal),
+                    ),
+                ]);
+            }
+
+            if ($member->activeLoansCount() >= $maxActiveBorrowings) {
+                throw ValidationException::withMessages([
+                    'member_id' => sprintf(
+                        'Member has reached the maximum limit of %d active or pending borrowings.',
+                        $maxActiveBorrowings,
+                    ),
+                ]);
+            }
+
             $createdBorrowing = Borrowing::create([
                 'book_id' => $book->id,
                 'book_title' => $book->title,
@@ -229,6 +363,15 @@ class BorrowingController extends Controller
                 'fine_amount' => 0,
                 'notes' => $validated['notes'] ?? null,
             ]);
+
+            BookReservation::query()
+                ->where('book_id', $book->id)
+                ->where('member_id', $member->id)
+                ->whereIn('status', [ReservationStatus::Waiting, ReservationStatus::Notified])
+                ->update([
+                    'status' => ReservationStatus::Fulfilled,
+                    'fulfilled_at' => now(),
+                ]);
 
             $book->decrement('available_copies');
             $borrowedBook = $book;
@@ -264,6 +407,21 @@ class BorrowingController extends Controller
                 actionUrl: '/borrowings?status=borrowed',
                 borrowingId: $createdBorrowing->id,
             ));
+
+            ActivityLog::record(
+                actor: $request->user(),
+                action: 'borrow_issued',
+                subjectType: 'Borrowing',
+                subjectId: $createdBorrowing->id,
+                subjectLabel: $borrowedBook->title,
+                description: sprintf(
+                    'Issued "%s" to %s (%s), due %s.',
+                    $borrowedBook->title,
+                    $borrowingMember->name,
+                    $borrowingMember->member_code,
+                    $createdBorrowing->due_at->toDateString(),
+                ),
+            );
         }
 
         return redirect()->route('borrowings.index')->with('success', 'Book issued to member.');
@@ -272,7 +430,7 @@ class BorrowingController extends Controller
     /**
      * Confirm a pending client borrow request and reserve a copy from inventory.
      */
-    public function confirmBorrow(Borrowing $borrowing): RedirectResponse
+    public function confirmBorrow(Request $request, Borrowing $borrowing): RedirectResponse
     {
         $errorMessage = null;
         /** @var Borrowing|null $confirmedBorrowing */
@@ -296,8 +454,34 @@ class BorrowingController extends Controller
                 return;
             }
 
-            if (! $lockedBorrowing->member?->isActive()) {
+            $member = $lockedBorrowing->member;
+            if (! $member?->isActive()) {
                 $errorMessage = 'Cannot confirm borrow request for a suspended member.';
+
+                return;
+            }
+
+            $unpaidFinesTotal = $member->unpaidFinesTotal();
+            if ($unpaidFinesTotal > 0) {
+                $errorMessage = sprintf(
+                    'Member has an unpaid fine balance of %s. Fines must be paid before confirming this request.',
+                    LibrarySetting::formatMoney($unpaidFinesTotal),
+                );
+
+                return;
+            }
+
+            $maxActiveBorrowings = (int) LibrarySetting::current()['max_active_borrowings'];
+            $checkedOutCount = Borrowing::query()
+                ->where('member_id', $member->id)
+                ->whereIn('status', [BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested])
+                ->count();
+
+            if ($checkedOutCount >= $maxActiveBorrowings) {
+                $errorMessage = sprintf(
+                    'Member already holds the maximum %d checked-out books.',
+                    $maxActiveBorrowings,
+                );
 
                 return;
             }
@@ -343,6 +527,20 @@ class BorrowingController extends Controller
                     borrowingId: $confirmedBorrowing->id,
                 ));
             }
+
+            ActivityLog::record(
+                actor: $request->user(),
+                action: 'borrow_confirmed',
+                subjectType: 'Borrowing',
+                subjectId: $confirmedBorrowing->id,
+                subjectLabel: $bookTitle,
+                description: sprintf(
+                    'Approved borrow request for "%s" by %s (%s).',
+                    $bookTitle,
+                    $confirmedBorrowing->member?->name ?? 'Member',
+                    $confirmedBorrowing->member?->member_code ?? '',
+                ),
+            );
         }
 
         return back()->with('success', 'Borrow request confirmed. Book checked out to member.');
@@ -403,17 +601,159 @@ class BorrowingController extends Controller
     }
 
     /**
+     * Approve a client-requested loan extension and extend the due date.
+     */
+    public function approveRenewal(Request $request, Borrowing $borrowing): RedirectResponse
+    {
+        $errorMessage = null;
+        /** @var Borrowing|null $approvedBorrowing */
+        $approvedBorrowing = null;
+
+        DB::transaction(function () use ($borrowing, &$errorMessage, &$approvedBorrowing): void {
+            $locked = Borrowing::with(['book:id,title', 'member.user'])
+                ->lockForUpdate()
+                ->findOrFail($borrowing->id);
+
+            if ($locked->status !== BorrowingStatus::Borrowed || ($locked->renewal_status ?? 'none') !== 'requested' || ! $locked->renewal_requested_due_at) {
+                $errorMessage = 'Only active borrowings with a pending renewal request can be approved.';
+
+                return;
+            }
+
+            $locked->update([
+                'due_at' => $locked->renewal_requested_due_at->toDateString(),
+                'renewal_status' => 'approved',
+                'renewal_count' => ($locked->renewal_count ?? 0) + 1,
+                'due_reminder_sent_at' => null,
+            ]);
+
+            $approvedBorrowing = $locked;
+        });
+
+        if ($errorMessage !== null) {
+            return back()->with('error', $errorMessage);
+        }
+
+        if ($approvedBorrowing) {
+            $this->markAdminNotificationsRead('renewal_requested', $approvedBorrowing->id);
+
+            $bookTitle = $approvedBorrowing->book?->title ?? $approvedBorrowing->book_title ?? 'your book';
+            $clientUser = $approvedBorrowing->member?->user;
+
+            if ($clientUser) {
+                $clientUser->notify(new LibraryActivityNotification(
+                    type: 'renewal_approved',
+                    title: 'Loan Renewal Approved',
+                    message: sprintf(
+                        'Your renewal for "%s" was approved. New due date: %s.',
+                        $bookTitle,
+                        $approvedBorrowing->due_at->toDateString(),
+                    ),
+                    actionUrl: '/client/borrowings?status=borrowed',
+                    borrowingId: $approvedBorrowing->id,
+                ));
+            }
+
+            ActivityLog::record(
+                actor: $request->user(),
+                action: 'renewal_approved',
+                subjectType: 'Borrowing',
+                subjectId: $approvedBorrowing->id,
+                subjectLabel: $bookTitle,
+                description: sprintf(
+                    'Approved loan extension for "%s" (%s) until %s.',
+                    $bookTitle,
+                    $approvedBorrowing->member?->name ?? 'Member',
+                    $approvedBorrowing->due_at->toDateString(),
+                ),
+            );
+        }
+
+        return back()->with('success', 'Loan renewal approved and due date updated.');
+    }
+
+    /**
+     * Decline a client-requested loan extension.
+     */
+    public function rejectRenewal(Request $request, Borrowing $borrowing): RedirectResponse
+    {
+        $errorMessage = null;
+        /** @var Borrowing|null $rejectedBorrowing */
+        $rejectedBorrowing = null;
+
+        DB::transaction(function () use ($borrowing, &$errorMessage, &$rejectedBorrowing): void {
+            $locked = Borrowing::with(['book:id,title', 'member.user'])
+                ->lockForUpdate()
+                ->findOrFail($borrowing->id);
+
+            if (($locked->renewal_status ?? 'none') !== 'requested') {
+                $errorMessage = 'Only pending renewal requests can be declined.';
+
+                return;
+            }
+
+            $locked->update([
+                'renewal_status' => 'rejected',
+            ]);
+
+            $rejectedBorrowing = $locked;
+        });
+
+        if ($errorMessage !== null) {
+            return back()->with('error', $errorMessage);
+        }
+
+        if ($rejectedBorrowing) {
+            $this->markAdminNotificationsRead('renewal_requested', $rejectedBorrowing->id);
+
+            $bookTitle = $rejectedBorrowing->book?->title ?? $rejectedBorrowing->book_title ?? 'your book';
+            $clientUser = $rejectedBorrowing->member?->user;
+
+            if ($clientUser) {
+                $clientUser->notify(new LibraryActivityNotification(
+                    type: 'renewal_rejected',
+                    title: 'Loan Renewal Declined',
+                    message: sprintf(
+                        'Your extension request for "%s" was declined. Please return by %s.',
+                        $bookTitle,
+                        $rejectedBorrowing->due_at->toDateString(),
+                    ),
+                    actionUrl: '/client/borrowings?status=borrowed',
+                    borrowingId: $rejectedBorrowing->id,
+                ));
+            }
+
+            ActivityLog::record(
+                actor: $request->user(),
+                action: 'renewal_rejected',
+                subjectType: 'Borrowing',
+                subjectId: $rejectedBorrowing->id,
+                subjectLabel: $bookTitle,
+                description: sprintf(
+                    'Declined loan extension for "%s" (%s).',
+                    $bookTitle,
+                    $rejectedBorrowing->member?->name ?? 'Member',
+                ),
+            );
+        }
+
+        return back()->with('success', 'Loan renewal request declined.');
+    }
+
+    /**
      * Confirm a client-submitted book return and record any overdue fine.
      */
-    public function returnBook(Request $request, Borrowing $borrowing): RedirectResponse
+    public function returnBook(Request $request, Borrowing $borrowing, DueDateReminderService $reminderService): RedirectResponse
     {
         $fineApplied = 0.00;
         $errorMessage = null;
         /** @var Borrowing|null $confirmedBorrowing */
         $confirmedBorrowing = null;
+        /** @var Book|null $restockedBook */
+        $restockedBook = null;
         $confirmedByUserId = $request->user()?->id;
 
-        DB::transaction(function () use ($borrowing, $confirmedByUserId, &$fineApplied, &$errorMessage, &$confirmedBorrowing): void {
+        DB::transaction(function () use ($borrowing, $confirmedByUserId, &$fineApplied, &$errorMessage, &$confirmedBorrowing, &$restockedBook): void {
             $lockedBorrowing = Borrowing::with(['book:id,title', 'member.user'])
                 ->lockForUpdate()
                 ->findOrFail($borrowing->id);
@@ -466,6 +806,7 @@ class BorrowingController extends Controller
             }
 
             $confirmedBorrowing = $lockedBorrowing;
+            $restockedBook = $book->fresh();
         });
 
         if ($errorMessage !== null) {
@@ -491,6 +832,24 @@ class BorrowingController extends Controller
                     borrowingId: $confirmedBorrowing->id,
                 ));
             }
+
+            if ($restockedBook) {
+                $reminderService->notifyNextWaitlistedMember($restockedBook);
+            }
+
+            ActivityLog::record(
+                actor: $request->user(),
+                action: 'return_confirmed',
+                subjectType: 'Borrowing',
+                subjectId: $confirmedBorrowing->id,
+                subjectLabel: $bookTitle,
+                description: sprintf(
+                    'Confirmed return for "%s" (%s). Fine recorded: $%.2f.',
+                    $bookTitle,
+                    $confirmedBorrowing->member?->name ?? 'Member',
+                    $fineApplied,
+                ),
+            );
         }
 
         $message = $fineApplied > 0
@@ -498,6 +857,285 @@ class BorrowingController extends Controller
             : 'Return confirmed. Book is back in inventory.';
 
         return back()->with('success', $message);
+    }
+
+    /**
+     * Mark a returned borrowing's overdue fine as paid and generate a receipt number.
+     */
+    public function markFinePaid(Request $request, Borrowing $borrowing): RedirectResponse
+    {
+        $validated = $request->validate([
+            'payment_method' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        if ($borrowing->status !== BorrowingStatus::Returned || (float) $borrowing->fine_amount <= 0) {
+            return back()->with('error', 'Only returned borrowings with an overdue fine balance can be marked as paid.');
+        }
+
+        if ($borrowing->isFinePaid()) {
+            return back()->with('error', 'This fine has already been marked as paid.');
+        }
+
+        $paymentMethod = trim((string) ($validated['payment_method'] ?? 'Cash'));
+        $receiptNumber = sprintf('RCPT-%s-%04d', now()->format('Ymd'), $borrowing->id);
+        $paidAt = now();
+
+        DB::transaction(function () use ($borrowing, $request, $paymentMethod, $receiptNumber, $paidAt): void {
+            $borrowing->update([
+                'fine_paid_at' => $paidAt,
+                'fine_payment_method' => $paymentMethod !== '' ? $paymentMethod : 'Cash',
+                'fine_receipt_number' => $receiptNumber,
+                'fine_recorded_by_user_id' => $request->user()?->id,
+            ]);
+
+            BorrowReturn::query()
+                ->where('borrowing_id', $borrowing->id)
+                ->update([
+                    'fine_paid_at' => $paidAt,
+                    'fine_receipt_number' => $receiptNumber,
+                ]);
+        });
+
+        $borrowing->load(['book:id,title', 'member.user']);
+        $bookTitle = $borrowing->book?->title ?? $borrowing->book_title ?? 'Book';
+        $clientUser = $borrowing->member?->user;
+
+        if ($clientUser) {
+            $clientUser->notify(new LibraryActivityNotification(
+                type: 'fine_paid',
+                title: 'Fine Payment Confirmed',
+                message: sprintf(
+                    'Payment of $%.2f for "%s" has been recorded (Receipt %s).',
+                    (float) $borrowing->fine_amount,
+                    $bookTitle,
+                    $receiptNumber,
+                ),
+                actionUrl: '/client/fines?status=paid',
+                borrowingId: $borrowing->id,
+            ));
+        }
+
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'fine_paid',
+            subjectType: 'Borrowing',
+            subjectId: $borrowing->id,
+            subjectLabel: $bookTitle,
+            description: sprintf(
+                'Marked fine of $%.2f paid (%s, Receipt %s) for %s.',
+                (float) $borrowing->fine_amount,
+                $paymentMethod !== '' ? $paymentMethod : 'Cash',
+                $receiptNumber,
+                $borrowing->member?->name ?? $borrowing->member_name ?? 'Member',
+            ),
+            metadata: ['receipt_number' => $receiptNumber, 'payment_method' => $paymentMethod],
+        );
+
+        return back()->with('success', sprintf('Fine marked as Paid (Receipt %s).', $receiptNumber));
+    }
+
+    /**
+     * Revert a paid fine back to unpaid status.
+     */
+    public function markFineUnpaid(Request $request, Borrowing $borrowing): RedirectResponse
+    {
+        if (! $borrowing->isFinePaid()) {
+            return back()->with('error', 'This fine is currently marked as unpaid.');
+        }
+
+        $previousReceipt = $borrowing->fine_receipt_number;
+
+        DB::transaction(function () use ($borrowing): void {
+            $borrowing->update([
+                'fine_paid_at' => null,
+                'fine_payment_method' => null,
+                'fine_receipt_number' => null,
+                'fine_recorded_by_user_id' => null,
+            ]);
+
+            BorrowReturn::query()
+                ->where('borrowing_id', $borrowing->id)
+                ->update([
+                    'fine_paid_at' => null,
+                    'fine_receipt_number' => null,
+                ]);
+        });
+
+        $borrowing->load('book:id,title', 'member:id,name');
+        $bookTitle = $borrowing->book?->title ?? $borrowing->book_title ?? 'Book';
+
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'fine_unpaid',
+            subjectType: 'Borrowing',
+            subjectId: $borrowing->id,
+            subjectLabel: $bookTitle,
+            description: sprintf(
+                'Reverted fine payment (previous receipt %s) for %s to unpaid.',
+                $previousReceipt ?? 'N/A',
+                $borrowing->member?->name ?? $borrowing->member_name ?? 'Member',
+            ),
+        );
+
+        return back()->with('success', 'Fine payment status reverted to Unpaid.');
+    }
+
+    /**
+     * Generate a printable PDF payment receipt for a settled overdue fine.
+     */
+    public function receiptPdf(Request $request, Borrowing $borrowing): HttpResponse
+    {
+        $user = $request->user();
+        $member = $user?->member;
+
+        if (! $user?->isAdmin() && (! $member || $borrowing->member_id !== $member->id)) {
+            abort(403, 'You are not authorized to view this fine receipt.');
+        }
+
+        if (! $borrowing->isFinePaid()) {
+            abort(404, 'Fine payment receipt is not available until the fine is paid.');
+        }
+
+        $borrowing->load(['book:id,title,author,isbn', 'member:id,name,member_code,email', 'fineRecordedBy:id,name']);
+
+        $logoPath = resource_path('images/magellan-logo-full.png');
+        $logoDataUri = is_file($logoPath)
+            ? 'data:image/png;base64,'.base64_encode((string) file_get_contents($logoPath))
+            : null;
+
+        $pdf = Pdf::loadView('reports.receipt', [
+            'borrowing' => $borrowing,
+            'currencySymbol' => (string) LibrarySetting::current()['currency_symbol'],
+            'logoDataUri' => $logoDataUri,
+        ])->setPaper('a4', 'portrait');
+
+        $filename = sprintf('%s.pdf', $borrowing->fine_receipt_number ?? 'fine-receipt-'.$borrowing->id);
+
+        if ((string) $request->string('disposition') === 'inline') {
+            return $pdf->stream($filename);
+        }
+
+        return $pdf->download($filename);
+    }
+
+    /**
+     * Display the administrator waitlist & book reservations queue.
+     */
+    public function reservations(Request $request): Response
+    {
+        $status = (string) $request->string('status', 'all');
+        $search = trim((string) $request->string('search'));
+
+        $reservations = BookReservation::query()
+            ->with(['book:id,title,isbn,available_copies,total_copies', 'member:id,name,member_code,email'])
+            ->when(in_array($status, ['waiting', 'notified', 'fulfilled', 'cancelled'], true), fn ($q) => $q->where('status', $status))
+            ->when($search !== '', function ($q) use ($search): void {
+                $q->whereHas('book', fn ($bq) => $bq->where('title', 'like', "%{$search}%")->orWhere('isbn', 'like', "%{$search}%"))
+                    ->orWhereHas('member', fn ($mq) => $mq->where('name', 'like', "%{$search}%")->orWhere('member_code', 'like', "%{$search}%"));
+            })
+            ->latest('id')
+            ->paginate(12)
+            ->withQueryString()
+            ->through(fn (BookReservation $reservation): array => [
+                'id' => $reservation->id,
+                'book_id' => $reservation->book_id,
+                'book_title' => $reservation->book?->title ?? 'Unknown Book',
+                'book_isbn' => $reservation->book?->isbn ?? '',
+                'available_copies' => $reservation->book?->available_copies ?? 0,
+                'total_copies' => $reservation->book?->total_copies ?? 0,
+                'member_id' => $reservation->member_id,
+                'member_name' => $reservation->member?->name ?? 'Unknown Member',
+                'member_code' => $reservation->member?->member_code ?? '',
+                'status' => $reservation->status->value,
+                'notified_at' => $reservation->notified_at?->toDateString(),
+                'fulfilled_at' => $reservation->fulfilled_at?->toDateString(),
+                'cancelled_at' => $reservation->cancelled_at?->toDateString(),
+                'created_at' => $reservation->created_at?->toDateString() ?? '',
+            ]);
+
+        return Inertia::render('Borrowings/Reservations', [
+            'reservations' => $reservations,
+            'summary' => [
+                'waitingCount' => BookReservation::where('status', ReservationStatus::Waiting)->count(),
+                'notifiedCount' => BookReservation::where('status', ReservationStatus::Notified)->count(),
+                'fulfilledCount' => BookReservation::where('status', ReservationStatus::Fulfilled)->count(),
+            ],
+            'filters' => [
+                'status' => $status,
+                'search' => $search,
+            ],
+        ]);
+    }
+
+    /**
+     * Notify a waitlisted member manually when copies are available.
+     */
+    public function notifyReservation(Request $request, BookReservation $reservation): RedirectResponse
+    {
+        $reservation->load(['book:id,title,available_copies', 'member.user']);
+
+        if (! $reservation->book || $reservation->book->available_copies <= 0) {
+            return back()->with('error', 'Book has no available copies yet to notify this member.');
+        }
+
+        if (! in_array($reservation->status, [ReservationStatus::Waiting, ReservationStatus::Notified], true)) {
+            return back()->with('error', 'Only waiting reservations can be notified.');
+        }
+
+        $reservation->update([
+            'status' => ReservationStatus::Notified,
+            'notified_at' => now(),
+        ]);
+
+        $clientUser = $reservation->member?->user ?? $reservation->user;
+        if ($clientUser) {
+            $clientUser->notify(new LibraryActivityNotification(
+                type: 'reservation_available',
+                title: 'Reserved Book Available',
+                message: sprintf('Good news! "%s" is available now. Please borrow it from the catalog.', $reservation->book->title),
+                actionUrl: '/client/books/'.$reservation->book->id,
+                sendEmail: true,
+            ));
+        }
+
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'reservation_notified',
+            subjectType: 'Reservation',
+            subjectId: $reservation->id,
+            subjectLabel: $reservation->book->title,
+            description: sprintf('Notified %s (%s) that "%s" is available.', $reservation->member?->name ?? 'Member', $reservation->member?->member_code ?? '', $reservation->book->title),
+        );
+
+        return back()->with('success', 'Waitlisted member notified of availability.');
+    }
+
+    /**
+     * Cancel a reservation from the administrator waitlist queue.
+     */
+    public function cancelReservation(Request $request, BookReservation $reservation): RedirectResponse
+    {
+        if (! in_array($reservation->status, [ReservationStatus::Waiting, ReservationStatus::Notified], true)) {
+            return back()->with('error', 'This reservation is already finalized.');
+        }
+
+        $reservation->load(['book:id,title', 'member:id,name,member_code']);
+
+        $reservation->update([
+            'status' => ReservationStatus::Cancelled,
+            'cancelled_at' => now(),
+        ]);
+
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'reservation_cancelled',
+            subjectType: 'Reservation',
+            subjectId: $reservation->id,
+            subjectLabel: $reservation->book?->title ?? 'Book',
+            description: sprintf('Cancelled reservation for "%s" (%s).', $reservation->book?->title ?? 'Book', $reservation->member?->name ?? 'Member'),
+        );
+
+        return back()->with('success', 'Reservation cancelled.');
     }
 
     /**

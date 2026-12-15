@@ -2,6 +2,8 @@
 import { onBeforeUnmount, ref } from 'vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
+import QrCode from '../../Components/QrCode.vue';
+import { useCurrency } from '../../composables/useCurrency';
 
 const props = defineProps({
     book: {
@@ -15,6 +17,18 @@ const props = defineProps({
     categories: {
         type: Array,
         required: true,
+    },
+    reviews: {
+        type: Array,
+        default: () => [],
+    },
+    ratingSummary: {
+        type: Object,
+        default: () => ({ average: null, count: 0 }),
+    },
+    waitingReservationsCount: {
+        type: Number,
+        default: 0,
     },
 });
 
@@ -117,7 +131,7 @@ const returnBook = (borrowingId) => {
     router.patch(`/borrowings/${borrowingId}/return`, {}, { preserveScroll: true });
 };
 
-const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
+const { formatCurrency } = useCurrency();
 </script>
 
 <template>
@@ -265,9 +279,27 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                                 <span class="font-bold text-slate-900 tabular-nums">{{ book.borrowed_copies }}</span>
                             </div>
                             <div class="pt-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+                                <span>Waitlist Queue</span>
+                                <span class="font-semibold text-slate-800 tabular-nums">{{ waitingReservationsCount }} waiting</span>
+                            </div>
+                            <div class="flex items-center justify-between text-xs text-slate-500">
                                 <span>Added to Catalog</span>
                                 <span class="tabular-nums">{{ book.created_at || '—' }}</span>
                             </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-lg border border-slate-200 overflow-hidden">
+                        <div class="px-6 py-4 border-b border-slate-200 bg-slate-50">
+                            <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-900">Catalog QR Label</h2>
+                        </div>
+                        <div class="p-5 flex justify-center">
+                            <QrCode
+                                :value="book.isbn"
+                                :size="116"
+                                :label="`ISBN ${book.isbn}`"
+                                :download-name="`book-${book.isbn}-qr.png`"
+                            />
                         </div>
                     </div>
                 </div>
@@ -388,6 +420,35 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                             </tr>
                         </tbody>
                     </table>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-lg border border-slate-200 overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                    <h2 class="text-sm font-semibold uppercase tracking-wide text-slate-900">
+                        Member Ratings &amp; Reviews
+                    </h2>
+                    <span class="text-xs font-semibold text-amber-700">
+                        {{ ratingSummary.average ? `★ ${ratingSummary.average} / 5 (${ratingSummary.count})` : 'No ratings yet' }}
+                    </span>
+                </div>
+                <div class="divide-y divide-slate-200">
+                    <div v-for="review in reviews" :key="review.id" class="px-6 py-4 space-y-1">
+                        <div class="flex items-center justify-between gap-2 text-xs">
+                            <div>
+                                <span class="font-semibold text-slate-900">{{ review.member_name }}</span>
+                                <span class="font-mono text-slate-500 ml-1.5">{{ review.member_code }}</span>
+                                <span class="ml-2 text-amber-500 font-semibold">
+                                    {{ '★'.repeat(review.rating) }}{{ '☆'.repeat(5 - review.rating) }}
+                                </span>
+                            </div>
+                            <span class="text-slate-400">{{ review.created_at }}</span>
+                        </div>
+                        <p class="text-xs text-slate-600 leading-relaxed">{{ review.comment || 'No written comment.' }}</p>
+                    </div>
+                    <div v-if="reviews.length === 0" class="px-6 py-6 text-center text-xs text-slate-500">
+                        No client reviews have been submitted for this book yet.
+                    </div>
                 </div>
             </div>
         </div>

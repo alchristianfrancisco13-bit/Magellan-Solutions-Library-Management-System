@@ -22,6 +22,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'status',
     'overdue_days',
     'fine_amount',
+    'fine_paid_at',
+    'fine_receipt_number',
     'notes',
 ])]
 class BorrowReturn extends Model
@@ -61,6 +63,7 @@ class BorrowReturn extends Model
             'status' => BorrowingStatus::class,
             'overdue_days' => 'integer',
             'fine_amount' => 'decimal:2',
+            'fine_paid_at' => 'datetime',
         ];
     }
 

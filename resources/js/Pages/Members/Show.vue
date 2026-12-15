@@ -1,6 +1,8 @@
 <script setup>
 import { Head, Link } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
+import QrCode from '../../Components/QrCode.vue';
+import { useCurrency } from '../../composables/useCurrency';
 
 defineProps({
     member: {
@@ -17,7 +19,7 @@ defineProps({
     },
 });
 
-const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
+const { formatCurrency } = useCurrency();
 </script>
 
 <template>
@@ -91,26 +93,37 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
 
             <div class="bg-white rounded-xl border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
                 <div class="px-6 py-4 border-b border-slate-200/80 bg-slate-50/70">
-                    <h2 class="text-sm font-semibold text-slate-900">Member Profile</h2>
+                    <h2 class="text-sm font-semibold text-slate-900">Member Profile &amp; Library Pass</h2>
                 </div>
-                <dl class="divide-y divide-slate-200/80 text-sm grid grid-cols-1 md:grid-cols-2">
-                    <div class="px-6 py-3.5">
-                        <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Full Name</dt>
-                        <dd class="mt-1 font-semibold text-slate-900">{{ member.name }}</dd>
+                <div class="grid grid-cols-1 lg:grid-cols-12">
+                    <dl class="lg:col-span-9 divide-y divide-slate-200/80 text-sm grid grid-cols-1 md:grid-cols-2">
+                        <div class="px-6 py-3.5">
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Full Name</dt>
+                            <dd class="mt-1 font-semibold text-slate-900">{{ member.name }}</dd>
+                        </div>
+                        <div class="px-6 py-3.5">
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Member Code</dt>
+                            <dd class="mt-1 font-mono text-slate-700">{{ member.member_code }}</dd>
+                        </div>
+                        <div class="px-6 py-3.5">
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Email &amp; Phone</dt>
+                            <dd class="mt-1 text-slate-700">{{ member.email }} · {{ member.phone || 'No phone on file' }}</dd>
+                        </div>
+                        <div class="px-6 py-3.5">
+                            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Joined &amp; Address</dt>
+                            <dd class="mt-1 text-slate-700">{{ member.joined_at }} · {{ member.address || 'No address on file' }}</dd>
+                        </div>
+                    </dl>
+
+                    <div class="lg:col-span-3 border-t lg:border-t-0 lg:border-l border-slate-200/80 p-4 flex items-center justify-center bg-slate-50/40">
+                        <QrCode
+                            :value="member.member_code"
+                            :size="96"
+                            :label="member.member_code"
+                            :download-name="`member-${member.member_code}-qr.png`"
+                        />
                     </div>
-                    <div class="px-6 py-3.5">
-                        <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Member Code</dt>
-                        <dd class="mt-1 font-mono text-slate-700">{{ member.member_code }}</dd>
-                    </div>
-                    <div class="px-6 py-3.5">
-                        <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Email &amp; Phone</dt>
-                        <dd class="mt-1 text-slate-700">{{ member.email }} · {{ member.phone || 'No phone on file' }}</dd>
-                    </div>
-                    <div class="px-6 py-3.5">
-                        <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Joined &amp; Address</dt>
-                        <dd class="mt-1 text-slate-700">{{ member.joined_at }} · {{ member.address || 'No address on file' }}</dd>
-                    </div>
-                </dl>
+                </div>
             </div>
 
             <div class="bg-white rounded-xl border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">

@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreCategoryRequest;
 use App\Http\Requests\UpdateCategoryRequest;
+use App\Models\ActivityLog;
 use App\Models\Book;
 use App\Models\Category;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -84,11 +86,20 @@ class CategoryController extends Controller
     {
         $validated = $request->validated();
 
-        Category::create([
+        $category = Category::create([
             'name' => $validated['name'],
             'slug' => Str::slug($validated['name']),
             'description' => $validated['description'] ?? null,
         ]);
+
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'created',
+            subjectType: 'Category',
+            subjectId: $category->id,
+            subjectLabel: $category->name,
+            description: sprintf('Created category "%s".', $category->name),
+        );
 
         return redirect()->route('categories.index')->with('success', 'Category created.');
     }
@@ -106,15 +117,35 @@ class CategoryController extends Controller
             'description' => $validated['description'] ?? null,
         ]);
 
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'updated',
+            subjectType: 'Category',
+            subjectId: $category->id,
+            subjectLabel: $category->name,
+            description: sprintf('Updated category "%s".', $category->name),
+        );
+
         return redirect()->route('categories.index')->with('success', 'Category updated.');
     }
 
     /**
      * Remove the specified category from storage.
      */
-    public function destroy(Category $category): RedirectResponse
+    public function destroy(Request $request, Category $category): RedirectResponse
     {
+        $categoryId = $category->id;
+        $categoryName = $category->name;
         $category->delete();
+
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'deleted',
+            subjectType: 'Category',
+            subjectId: $categoryId,
+            subjectLabel: $categoryName,
+            description: sprintf('Deleted category "%s".', $categoryName),
+        );
 
         return redirect()->route('categories.index')->with('success', 'Category deleted.');
     }

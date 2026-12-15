@@ -27,6 +27,40 @@ const showModal = ref(false);
 const editingBook = ref(null);
 const previewUrl = ref(null);
 const fileInput = ref(null);
+const showImportModal = ref(false);
+const importFileInput = ref(null);
+
+const importForm = useForm({
+    file: null,
+});
+
+const openImportModal = () => {
+    importForm.reset();
+    importForm.clearErrors();
+    if (importFileInput.value) {
+        importFileInput.value.value = '';
+    }
+    showImportModal.value = true;
+};
+
+const closeImportModal = () => {
+    showImportModal.value = false;
+    importForm.reset();
+};
+
+const handleImportFile = (event) => {
+    importForm.file = event.target.files?.[0] ?? null;
+};
+
+const submitImport = () => {
+    importForm.post('/books/import', {
+        forceFormData: true,
+        preserveScroll: true,
+        onSuccess: () => {
+            closeImportModal();
+        },
+    });
+};
 
 const form = useForm({
     category_id: '',
@@ -154,15 +188,28 @@ const deleteBook = (book) => {
                     <span class="font-semibold text-slate-900">{{ books.total }}</span> catalog records
                 </div>
 
-                <Link
-                    href="/books/create"
-                    class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0B1324] text-white text-xs font-medium hover:bg-slate-800 shadow-xs transition-colors"
-                >
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-                    </svg>
-                    Add Book
-                </Link>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50 cursor-pointer transition-colors"
+                        @click="openImportModal"
+                    >
+                        <svg class="w-3.5 h-3.5 text-sky-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5" />
+                        </svg>
+                        Bulk Import CSV
+                    </button>
+
+                    <Link
+                        href="/books/create"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0B1324] text-white text-xs font-medium hover:bg-slate-800 shadow-xs transition-colors"
+                    >
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+                        </svg>
+                        Add Book
+                    </Link>
+                </div>
             </div>
 
             <form
@@ -502,6 +549,75 @@ const deleteBook = (book) => {
                             class="px-4 py-2 rounded-md bg-slate-900 text-white text-xs font-semibold uppercase tracking-wide hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                         >
                             Save Record
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div
+            v-if="showImportModal"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+        >
+            <div class="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                    <h2 class="text-base font-semibold text-slate-900">Bulk Import Books (CSV)</h2>
+                    <button
+                        type="button"
+                        class="text-slate-500 hover:text-slate-800 text-xs font-semibold uppercase tracking-wide cursor-pointer"
+                        @click="closeImportModal"
+                    >
+                        Close
+                    </button>
+                </div>
+
+                <form class="p-6 space-y-4" @submit.prevent="submitImport">
+                    <div class="rounded-lg border border-sky-200 bg-sky-50/70 p-3.5 text-xs text-slate-700 space-y-2">
+                        <p>
+                            Upload a CSV file to create new books or restock copies matching an existing ISBN.
+                        </p>
+                        <div class="font-mono text-[11px] text-slate-600 break-all">
+                            Columns: title, author, isbn, category, publisher, published_year, shelf_location, total_copies, description
+                        </div>
+                        <a
+                            href="/books/import-template"
+                            class="inline-flex items-center gap-1.5 text-sky-700 font-semibold hover:underline"
+                        >
+                            Download Sample CSV Template
+                        </a>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1.5">
+                            CSV File *
+                        </label>
+                        <input
+                            ref="importFileInput"
+                            type="file"
+                            accept=".csv,text/csv,.txt"
+                            required
+                            class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-md file:border file:border-slate-300 file:text-xs file:font-semibold file:bg-white file:text-slate-700 hover:file:bg-slate-50 cursor-pointer"
+                            @change="handleImportFile"
+                        />
+                        <p v-if="importForm.errors.file" class="text-xs text-rose-600 mt-1">
+                            {{ importForm.errors.file }}
+                        </p>
+                    </div>
+
+                    <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                        <button
+                            type="button"
+                            class="px-4 py-2 rounded-md border border-slate-300 bg-white text-xs font-semibold uppercase tracking-wide text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            @click="closeImportModal"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            :disabled="importForm.processing || !importForm.file"
+                            class="px-4 py-2 rounded-md bg-[#0B1324] text-white text-xs font-semibold uppercase tracking-wide hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                        >
+                            {{ importForm.processing ? 'Importing...' : 'Upload & Import' }}
                         </button>
                     </div>
                 </form>

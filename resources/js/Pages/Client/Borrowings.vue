@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
+import { useCurrency } from '../../composables/useCurrency';
 
 const props = defineProps({
     borrowings: {
@@ -21,7 +22,42 @@ const props = defineProps({
 
 const status = ref(props.filters.status ?? 'all');
 const selectedBorrowing = ref(null);
+const cancellingBorrowing = ref(null);
+const renewingBorrowing = ref(null);
 const returnForm = useForm({});
+const cancelForm = useForm({});
+const renewForm = useForm({
+    due_at: '',
+    reason: '',
+});
+
+const openRenewModal = (borrowing) => {
+    renewingBorrowing.value = borrowing;
+    renewForm.clearErrors();
+    const base = new Date(`${borrowing.due_at}T00:00:00`);
+    const days = props.summary?.defaultRenewalDays ?? 7;
+    base.setDate(base.getDate() + days);
+    renewForm.due_at = base.toISOString().slice(0, 10);
+    renewForm.reason = '';
+};
+
+const closeRenewModal = () => {
+    renewingBorrowing.value = null;
+    renewForm.reset();
+};
+
+const submitRenewal = () => {
+    if (!renewingBorrowing.value) {
+        return;
+    }
+
+    renewForm.patch(`/client/borrowings/${renewingBorrowing.value.id}/renew`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            closeRenewModal();
+        },
+    });
+};
 
 const setStatusFilter = (value) => {
     status.value = value;
@@ -53,7 +89,28 @@ const confirmReturnRequest = () => {
     });
 };
 
-const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
+const openCancelConfirmation = (borrowing) => {
+    cancellingBorrowing.value = borrowing;
+};
+
+const closeCancelConfirmation = () => {
+    cancellingBorrowing.value = null;
+};
+
+const confirmCancelRequest = () => {
+    if (!cancellingBorrowing.value) {
+        return;
+    }
+
+    cancelForm.patch(`/client/borrowings/${cancellingBorrowing.value.id}/cancel`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            closeCancelConfirmation();
+        },
+    });
+};
+
+const { formatCurrency } = useCurrency();
 </script>
 
 <template>
@@ -101,9 +158,11 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                         { label: 'All', value: 'all' },
                         { label: 'Pending Approval', value: 'pending' },
                         { label: 'Borrowed', value: 'borrowed' },
+                        { label: 'Renewal Pending', value: 'renewal_requested' },
                         { label: 'Return Pending', value: 'return_requested' },
                         { label: 'Overdue', value: 'overdue' },
                         { label: 'Returned', value: 'returned' },
+                        { label: 'Cancelled', value: 'cancelled' },
                         { label: 'Declined', value: 'rejected' },
                     ]"
                     :key="tab.value"
@@ -148,7 +207,18 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                                 </td>
                                 <td class="px-5 py-3.5 font-mono text-xs text-slate-600">{{ item.shelf_location || '—' }}</td>
                                 <td class="px-5 py-3.5 text-slate-600 tabular-nums text-xs">{{ item.borrowed_at }}</td>
-                                <td class="px-5 py-3.5 text-slate-600 tabular-nums text-xs">{{ item.due_at }}</td>
+                                <td class="px-5 py-3.5 text-slate-600 tabular-nums text-xs">
+                                    <div>{{ item.due_at }}</div>
+                                    <div v-if="item.renewal_status === 'requested'" class="text-[11px] text-amber-700 font-medium mt-0.5">
+                                        Ext. requested: {{ item.renewal_requested_due_at }}
+                                    </div>
+                                    <div v-else-if="item.renewal_status === 'approved'" class="text-[11px] text-emerald-700 mt-0.5">
+                                        Renewed ({{ item.renewal_count }}/{{ item.max_renewals }})
+                                    </div>
+                                    <div v-else-if="item.renewal_status === 'rejected'" class="text-[11px] text-rose-700 mt-0.5">
+                                        Renewal declined
+                                    </div>
+                                </td>
                                 <td class="px-5 py-3.5">
                                     <span
                                         v-if="item.status === 'pending'"
@@ -163,6 +233,13 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                                     >
                                         <span class="w-1.5 h-1.5 rounded-full bg-rose-600" />
                                         Declined
+                                    </span>
+                                    <span
+                                        v-else-if="item.status === 'cancelled'"
+                                        class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-slate-200 bg-slate-100 text-slate-600 text-xs font-medium"
+                                    >
+                                        <span class="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                                        Cancelled
                                     </span>
                                     <span
                                         v-else-if="item.status === 'returned'"
@@ -194,14 +271,26 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                                     </span>
                                 </td>
                                 <td class="px-5 py-3.5 tabular-nums">
-                                    <span
+                                    <div
                                         class="text-xs font-semibold"
                                         :class="item.estimated_fine > 0 ? 'text-rose-700' : 'text-slate-500'"
                                     >
                                         {{ formatCurrency(item.estimated_fine) }}
-                                    </span>
+                                    </div>
+                                    <div v-if="item.estimated_fine > 0 && item.status === 'returned'" class="text-[10px] mt-0.5">
+                                        <span v-if="item.fine_paid" class="text-emerald-700 font-semibold">Paid</span>
+                                        <span v-else class="text-rose-700 font-semibold">Unpaid</span>
+                                    </div>
                                 </td>
-                                <td class="px-5 py-3.5 text-right">
+                                <td class="px-5 py-3.5 text-right whitespace-nowrap space-x-2">
+                                    <button
+                                        v-if="item.can_renew"
+                                        type="button"
+                                        class="px-3 py-1.5 rounded-md border border-sky-200 bg-sky-50 text-sky-800 text-xs font-medium hover:bg-sky-100 cursor-pointer transition-colors"
+                                        @click="openRenewModal(item)"
+                                    >
+                                        Renew
+                                    </button>
                                     <button
                                         v-if="item.status === 'borrowed'"
                                         type="button"
@@ -210,17 +299,37 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                                     >
                                         Return Book
                                     </button>
-                                    <span
-                                        v-else-if="item.status === 'pending'"
-                                        class="text-xs text-amber-700 font-medium"
+                                    <a
+                                        v-else-if="item.fine_paid && item.fine_receipt_number"
+                                        :href="`/borrowings/${item.id}/receipt`"
+                                        class="inline-flex px-2.5 py-1 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-medium hover:bg-emerald-100"
                                     >
-                                        Awaiting Approval
-                                    </span>
+                                        Receipt PDF
+                                    </a>
+                                    <div
+                                        v-else-if="item.status === 'pending'"
+                                        class="inline-flex items-center gap-2"
+                                    >
+                                        <span class="text-xs text-amber-700 font-medium">Awaiting Approval</span>
+                                        <button
+                                            type="button"
+                                            class="px-2.5 py-1 rounded-md border border-rose-200 bg-rose-50 text-rose-700 text-xs font-medium hover:bg-rose-100 cursor-pointer transition-colors"
+                                            @click="openCancelConfirmation(item)"
+                                        >
+                                            Cancel
+                                        </button>
+                                    </div>
                                     <span
                                         v-else-if="item.status === 'return_requested'"
                                         class="text-xs text-amber-700 font-medium"
                                     >
                                         Requested {{ item.return_requested_at }}
+                                    </span>
+                                    <span
+                                        v-else-if="item.status === 'cancelled'"
+                                        class="text-xs text-slate-500 font-medium"
+                                    >
+                                        Cancelled
                                     </span>
                                     <span
                                         v-else-if="item.status === 'rejected'"
@@ -242,6 +351,55 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
             </div>
 
             <Pagination :links="borrowings.links" />
+        </div>
+
+        <div
+            v-if="cancellingBorrowing"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4"
+        >
+            <div class="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200/80 bg-slate-50/70 flex items-center justify-between">
+                    <h2 class="text-base font-semibold text-slate-900">Cancel Borrow Request</h2>
+                    <button
+                        type="button"
+                        class="text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                        @click="closeCancelConfirmation"
+                    >
+                        Close
+                    </button>
+                </div>
+
+                <div class="p-6 space-y-4">
+                    <div class="p-3.5 rounded-lg border border-slate-200 bg-slate-50/60">
+                        <div class="font-semibold text-sm text-slate-900">{{ cancellingBorrowing.book_title }}</div>
+                        <div class="text-xs text-slate-600 mt-0.5">
+                            {{ cancellingBorrowing.book_author }} · ISBN {{ cancellingBorrowing.book_isbn }}
+                        </div>
+                    </div>
+
+                    <p class="text-xs text-slate-500">
+                        Withdrawing this request will cancel it before administrator approval and free up your loan quota.
+                    </p>
+
+                    <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                        <button
+                            type="button"
+                            class="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            @click="closeCancelConfirmation"
+                        >
+                            Keep Request
+                        </button>
+                        <button
+                            type="button"
+                            :disabled="cancelForm.processing"
+                            class="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-medium hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                            @click="confirmCancelRequest"
+                        >
+                            Yes, Cancel Request
+                        </button>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <div
@@ -310,6 +468,76 @@ const formatCurrency = (amount) => `$${Number(amount ?? 0).toFixed(2)}`;
                         </button>
                     </div>
                 </div>
+            </div>
+        </div>
+
+        <div
+            v-if="renewingBorrowing"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4"
+        >
+            <div class="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200/80 bg-slate-50/70 flex items-center justify-between">
+                    <h2 class="text-base font-semibold text-slate-900">Request Loan Extension</h2>
+                    <button
+                        type="button"
+                        class="text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                        @click="closeRenewModal"
+                    >
+                        Close
+                    </button>
+                </div>
+
+                <form class="p-6 space-y-4" @submit.prevent="submitRenewal">
+                    <div class="p-3.5 rounded-lg border border-slate-200 bg-slate-50/60 text-xs space-y-1">
+                        <div class="font-semibold text-sm text-slate-900">{{ renewingBorrowing.book_title }}</div>
+                        <div class="text-slate-600">Current due date: {{ renewingBorrowing.due_at }}</div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">
+                            Requested New Due Date *
+                        </label>
+                        <input
+                            v-model="renewForm.due_at"
+                            type="date"
+                            :min="renewingBorrowing.due_at"
+                            required
+                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                        />
+                        <div v-if="renewForm.errors.due_at" class="text-xs text-rose-700 mt-1">
+                            {{ renewForm.errors.due_at }}
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">
+                            Reason (optional)
+                        </label>
+                        <textarea
+                            v-model="renewForm.reason"
+                            rows="2"
+                            placeholder="e.g. Need a few more days to finish reading..."
+                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                        />
+                    </div>
+
+                    <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                        <button
+                            type="button"
+                            class="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            @click="closeRenewModal"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            :disabled="renewForm.processing"
+                            class="px-4 py-2 rounded-lg bg-[#0B1324] text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                        >
+                            Submit Renewal Request
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
     </AppLayout>

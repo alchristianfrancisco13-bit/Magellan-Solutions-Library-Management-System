@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { Head, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
+import QrCode from '../../Components/QrCode.vue';
 import magellanIcon from '../../../images/magellan-icon.png';
 
 const props = defineProps({
@@ -28,6 +29,10 @@ const passwordForm = useForm({
     password: '',
     password_confirmation: '',
 });
+
+const printLibraryCard = () => {
+    window.print();
+};
 
 const initials = computed(() => {
     const parts = (profileForm.name || props.profile.name || 'U').trim().split(/\s+/);
@@ -290,64 +295,113 @@ const submitPassword = () => {
                     </form>
                 </div>
 
-                <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 shadow-[0_2px_10px_rgba(10,22,40,0.04)] overflow-hidden h-fit">
-                    <div class="px-6 py-4 border-b border-slate-200/80 bg-slate-50/70">
-                        <h3 class="text-sm font-semibold text-slate-900">Security &amp; Password</h3>
-                        <p class="text-xs text-slate-500 mt-0.5">
-                            Use a strong password to keep your account secure.
-                        </p>
-                    </div>
-
-                    <form class="p-6 space-y-4" @submit.prevent="submitPassword">
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-700 mb-1.5">Current Password *</label>
-                            <input
-                                v-model="passwordForm.current_password"
-                                type="password"
-                                required
-                                autocomplete="current-password"
-                                class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm"
-                            />
-                            <div v-if="passwordForm.errors.current_password" class="text-xs text-rose-700 mt-1">
-                                {{ passwordForm.errors.current_password }}
+                <div class="lg:col-span-5 space-y-6">
+                    <div
+                        v-if="profile.has_member_profile && profile.member_code"
+                        class="bg-white rounded-2xl border border-slate-200/90 shadow-[0_2px_10px_rgba(10,22,40,0.04)] overflow-hidden"
+                    >
+                        <div class="px-6 py-4 border-b border-slate-200/80 bg-slate-50/70 flex items-center justify-between">
+                            <div>
+                                <h3 class="text-sm font-semibold text-slate-900">Digital Library Card</h3>
+                                <p class="text-xs text-slate-500 mt-0.5">Scan QR code at checkout desks</p>
                             </div>
-                        </div>
-
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-700 mb-1.5">New Password *</label>
-                            <input
-                                v-model="passwordForm.password"
-                                type="password"
-                                required
-                                autocomplete="new-password"
-                                class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm"
-                            />
-                            <div v-if="passwordForm.errors.password" class="text-xs text-rose-700 mt-1">
-                                {{ passwordForm.errors.password }}
-                            </div>
-                        </div>
-
-                        <div>
-                            <label class="block text-xs font-semibold text-slate-700 mb-1.5">Confirm New Password *</label>
-                            <input
-                                v-model="passwordForm.password_confirmation"
-                                type="password"
-                                required
-                                autocomplete="new-password"
-                                class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm"
-                            />
-                        </div>
-
-                        <div class="pt-3 border-t border-slate-200 flex justify-end">
                             <button
-                                type="submit"
-                                :disabled="passwordForm.processing"
-                                class="px-5 py-2.5 rounded-lg bg-sky-700 text-white text-xs font-semibold uppercase tracking-wide hover:bg-sky-800 disabled:opacity-50 cursor-pointer shadow-xs transition-colors"
+                                type="button"
+                                class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                @click="printLibraryCard"
                             >
-                                Update Password
+                                Print Card
                             </button>
                         </div>
-                    </form>
+
+                        <div class="p-6">
+                            <div class="rounded-2xl bg-gradient-to-br from-[#071120] via-[#0D2240] to-[#0A2E54] text-white p-5 border border-slate-800 shadow-lg flex flex-col sm:flex-row items-center justify-between gap-5">
+                                <div class="space-y-2 text-center sm:text-left min-w-0 flex-1">
+                                    <div class="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-sky-300">
+                                        Magellan Solutions Library
+                                    </div>
+                                    <div class="text-base font-bold text-white truncate">{{ profile.name }}</div>
+                                    <div class="text-xs text-slate-300 truncate">{{ profile.email }}</div>
+                                    <div class="pt-1 flex flex-wrap items-center justify-center sm:justify-start gap-2 text-[11px]">
+                                        <span class="font-mono bg-white/10 border border-white/15 px-2.5 py-0.5 rounded text-sky-200">
+                                            {{ profile.member_code }}
+                                        </span>
+                                        <span class="capitalize px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/30 text-emerald-200">
+                                            {{ profile.member_status || 'active' }}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div class="bg-white rounded-xl p-2 shrink-0">
+                                    <QrCode
+                                        :value="profile.member_code"
+                                        :size="96"
+                                        :download-name="`library-card-${profile.member_code}.png`"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-slate-200/90 shadow-[0_2px_10px_rgba(10,22,40,0.04)] overflow-hidden h-fit">
+                        <div class="px-6 py-4 border-b border-slate-200/80 bg-slate-50/70">
+                            <h3 class="text-sm font-semibold text-slate-900">Security &amp; Password</h3>
+                            <p class="text-xs text-slate-500 mt-0.5">
+                                Use a strong password to keep your account secure.
+                            </p>
+                        </div>
+
+                        <form class="p-6 space-y-4" @submit.prevent="submitPassword">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Current Password *</label>
+                                <input
+                                    v-model="passwordForm.current_password"
+                                    type="password"
+                                    required
+                                    autocomplete="current-password"
+                                    class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm"
+                                />
+                                <div v-if="passwordForm.errors.current_password" class="text-xs text-rose-700 mt-1">
+                                    {{ passwordForm.errors.current_password }}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">New Password *</label>
+                                <input
+                                    v-model="passwordForm.password"
+                                    type="password"
+                                    required
+                                    autocomplete="new-password"
+                                    class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm"
+                                />
+                                <div v-if="passwordForm.errors.password" class="text-xs text-rose-700 mt-1">
+                                    {{ passwordForm.errors.password }}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Confirm New Password *</label>
+                                <input
+                                    v-model="passwordForm.password_confirmation"
+                                    type="password"
+                                    required
+                                    autocomplete="new-password"
+                                    class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm"
+                                />
+                            </div>
+
+                            <div class="pt-3 border-t border-slate-200 flex justify-end">
+                                <button
+                                    type="submit"
+                                    :disabled="passwordForm.processing"
+                                    class="px-5 py-2.5 rounded-lg bg-sky-700 text-white text-xs font-semibold uppercase tracking-wide hover:bg-sky-800 disabled:opacity-50 cursor-pointer shadow-xs transition-colors"
+                                >
+                                    Update Password
+                                </button>
+                            </div>
+                        </form>
+                    </div>
                 </div>
             </div>
         </div>

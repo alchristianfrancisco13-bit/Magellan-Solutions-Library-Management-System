@@ -108,7 +108,7 @@ const submit = () => {
                     <div>
                         <h2 class="text-2xl font-bold text-slate-900 tracking-tight">Welcome back</h2>
                         <p class="text-xs text-slate-500 mt-1">
-                            Enter your Administrator or Client credentials to access your dashboard.
+                            Enter your credentials below. Client accounts will receive a 6-digit verification code via email.
                         </p>
                     </div>
 
@@ -192,6 +192,9 @@ const submit = () => {
                                 />
                                 <span>Keep me signed in</span>
                             </label>
+                            <Link href="/forgot-password" class="text-xs font-semibold text-sky-700 hover:underline">
+                                Forgot password?
+                            </Link>
                         </div>
 
                         <button
@@ -203,10 +206,15 @@ const submit = () => {
                         </button>
                     </form>
 
-                    <div class="pt-3 border-t border-slate-200/80 text-center text-xs text-slate-600">
-                        New library member?
-                        <Link href="/register" class="font-semibold text-sky-700 hover:text-sky-900 hover:underline underline-offset-4 ml-1">
-                            Create a Client Account
+                    <div class="pt-3 border-t border-slate-200/80 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-600">
+                        <div>
+                            New library member?
+                            <Link href="/register" class="font-semibold text-sky-700 hover:text-sky-900 hover:underline underline-offset-4 ml-1">
+                                Create a Client Account
+                            </Link>
+                        </div>
+                        <Link href="/explore" class="font-semibold text-slate-600 hover:text-sky-700 hover:underline">
+                            Browse Public Catalog &rarr;
                         </Link>
                     </div>
                 </div>

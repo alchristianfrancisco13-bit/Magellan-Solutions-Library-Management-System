@@ -3,17 +3,23 @@
 namespace App\Http\Controllers;
 
 use App\Enums\BorrowingStatus;
+use App\Enums\ReservationStatus;
 use App\Http\Requests\StoreBookRequest;
 use App\Http\Requests\UpdateBookRequest;
+use App\Models\ActivityLog;
 use App\Models\Book;
+use App\Models\BookReview;
 use App\Models\Borrowing;
 use App\Models\Category;
+use App\Services\DueDateReminderService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BookController extends Controller
 {
@@ -104,6 +110,16 @@ class BookController extends Controller
             'available_copies' => (int) $validated['total_copies'],
         ]);
 
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'created',
+            subjectType: 'Book',
+            subjectId: $book->id,
+            subjectLabel: $book->title,
+            description: sprintf('Added book "%s" (ISBN %s, %d copies).', $book->title, $book->isbn, $book->total_copies),
+            metadata: ['isbn' => $book->isbn, 'total_copies' => $book->total_copies],
+        );
+
         return redirect()->route('books.show', $book)->with('success', 'Book added to the catalog.');
     }
 
@@ -139,6 +155,23 @@ class BookController extends Controller
             ->orderBy('name')
             ->get(['id', 'name']);
 
+        $reviews = $book->reviews()
+            ->with('member:id,name,member_code')
+            ->latest('id')
+            ->get()
+            ->map(fn (BookReview $review): array => [
+                'id' => $review->id,
+                'member_name' => $review->member?->name ?? 'Member',
+                'member_code' => $review->member?->member_code ?? '',
+                'rating' => $review->rating,
+                'comment' => $review->comment,
+                'created_at' => $review->created_at?->toDateString() ?? '',
+            ]);
+
+        $waitingReservationsCount = $book->reservations()
+            ->whereIn('status', [ReservationStatus::Waiting, ReservationStatus::Notified])
+            ->count();
+
         return Inertia::render('Books/Show', [
             'book' => [
                 'id' => $book->id,
@@ -159,6 +192,12 @@ class BookController extends Controller
             ],
             'borrowings' => $borrowings,
             'categories' => $categories,
+            'reviews' => $reviews,
+            'ratingSummary' => [
+                'average' => $reviews->isNotEmpty() ? round((float) $reviews->avg('rating'), 1) : null,
+                'count' => $reviews->count(),
+            ],
+            'waitingReservationsCount' => $waitingReservationsCount,
         ]);
     }
 
@@ -197,6 +236,20 @@ class BookController extends Controller
             ]);
         });
 
+        $book->refresh();
+
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'updated',
+            subjectType: 'Book',
+            subjectId: $book->id,
+            subjectLabel: $book->title,
+            description: sprintf('Updated book "%s" (%d/%d copies available).', $book->title, $book->available_copies, $book->total_copies),
+            metadata: ['isbn' => $book->isbn, 'total_copies' => $book->total_copies, 'available_copies' => $book->available_copies],
+        );
+
+        app(DueDateReminderService::class)->notifyNextWaitlistedMember($book);
+
         $referer = (string) $request->headers->get('referer');
 
         if (str_contains($referer, '/books/'.$book->id)) {
@@ -209,7 +262,7 @@ class BookController extends Controller
     /**
      * Remove the specified book from storage.
      */
-    public function destroy(Book $book): RedirectResponse
+    public function destroy(Request $request, Book $book): RedirectResponse
     {
         $hasActiveBorrowings = $book->borrowings()
             ->whereIn('status', [BorrowingStatus::Pending, BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested])
@@ -223,8 +276,151 @@ class BookController extends Controller
             Storage::disk('public')->delete($book->cover_image);
         }
 
+        $bookId = $book->id;
+        $bookTitle = $book->title;
+        $bookIsbn = $book->isbn;
+
         $book->delete();
 
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'deleted',
+            subjectType: 'Book',
+            subjectId: $bookId,
+            subjectLabel: $bookTitle,
+            description: sprintf('Deleted book "%s" (ISBN %s).', $bookTitle, $bookIsbn),
+            metadata: ['isbn' => $bookIsbn],
+        );
+
         return redirect()->route('books.index')->with('success', 'Book removed from the catalog.');
+    }
+
+    /**
+     * Download a starter CSV template for bulk book imports.
+     */
+    public function importTemplate(): StreamedResponse
+    {
+        $headers = [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="books-import-template.csv"',
+        ];
+
+        return response()->stream(function (): void {
+            $output = fopen('php://output', 'w');
+            if ($output === false) {
+                return;
+            }
+
+            fwrite($output, "\xEF\xBB\xBF");
+            fputcsv($output, ['isbn', 'title', 'author', 'category', 'publisher', 'published_year', 'shelf_location', 'total_copies', 'description']);
+            fputcsv($output, ['9780134494166', 'Clean Architecture', 'Robert C. Martin', 'Computer Science', 'Pearson', '2017', 'CS-205', '4', 'A craftsman guide to software structure and design.']);
+            fclose($output);
+        }, 200, $headers);
+    }
+
+    /**
+     * Bulk import books from a CSV upload.
+     */
+    public function importCsv(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'file' => ['required', 'file', 'mimes:csv,txt', 'max:2048'],
+        ]);
+
+        $path = $request->file('file')?->getRealPath();
+        if (! $path || ($handle = fopen($path, 'r')) === false) {
+            return back()->with('error', 'Could not read the uploaded CSV file.');
+        }
+
+        $headerRow = fgetcsv($handle);
+        if (! is_array($headerRow)) {
+            fclose($handle);
+
+            return back()->with('error', 'The uploaded CSV file is empty.');
+        }
+
+        $headers = array_map(
+            fn (?string $col): string => strtolower(trim((string) preg_replace('/^\xEF\xBB\xBF/', '', (string) $col))),
+            $headerRow,
+        );
+
+        foreach (['isbn', 'title', 'author'] as $requiredColumn) {
+            if (! in_array($requiredColumn, $headers, true)) {
+                fclose($handle);
+
+                return back()->with('error', sprintf('Missing required CSV column "%s".', $requiredColumn));
+            }
+        }
+
+        $imported = 0;
+        $skipped = 0;
+
+        DB::transaction(function () use ($handle, $headers, &$imported, &$skipped): void {
+            while (($row = fgetcsv($handle)) !== false) {
+                if ($row === [null] || count(array_filter($row, fn (?string $v): bool => trim((string) $v) !== '')) === 0) {
+                    continue;
+                }
+
+                $assoc = [];
+                foreach ($headers as $index => $col) {
+                    $assoc[$col] = trim((string) ($row[$index] ?? ''));
+                }
+
+                $isbn = $assoc['isbn'] ?? '';
+                $title = $assoc['title'] ?? '';
+                $author = $assoc['author'] ?? '';
+
+                if ($isbn === '' || $title === '' || $author === '' || Book::where('isbn', $isbn)->exists()) {
+                    $skipped++;
+
+                    continue;
+                }
+
+                $categoryId = null;
+                $categoryName = $assoc['category'] ?? '';
+                if ($categoryName !== '') {
+                    $category = Category::firstOrCreate(
+                        ['slug' => Str::slug($categoryName)],
+                        ['name' => $categoryName],
+                    );
+                    $categoryId = $category->id;
+                }
+
+                $copies = max(1, (int) ($assoc['total_copies'] ?? 1));
+                $year = ($assoc['published_year'] ?? '') !== '' ? (int) $assoc['published_year'] : null;
+
+                Book::create([
+                    'category_id' => $categoryId,
+                    'isbn' => $isbn,
+                    'title' => $title,
+                    'author' => $author,
+                    'publisher' => ($assoc['publisher'] ?? '') !== '' ? $assoc['publisher'] : null,
+                    'published_year' => $year,
+                    'shelf_location' => ($assoc['shelf_location'] ?? '') !== '' ? $assoc['shelf_location'] : null,
+                    'total_copies' => $copies,
+                    'available_copies' => $copies,
+                    'description' => ($assoc['description'] ?? '') !== '' ? $assoc['description'] : null,
+                ]);
+
+                $imported++;
+            }
+        });
+
+        fclose($handle);
+
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'imported',
+            subjectType: 'Book',
+            subjectId: null,
+            subjectLabel: 'Bulk CSV Import',
+            description: sprintf('Imported %d books via CSV (%d skipped).', $imported, $skipped),
+            metadata: ['imported' => $imported, 'skipped' => $skipped],
+        );
+
+        return redirect()->route('books.index')->with(
+            'success',
+            sprintf('Bulk import complete: %d book(s) added%s.', $imported, $skipped > 0 ? ", {$skipped} duplicate/invalid skipped" : ''),
+        );
     }
 }

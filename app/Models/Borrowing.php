@@ -21,7 +21,17 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'return_requested_at',
     'returned_at',
     'status',
+    'renewal_status',
+    'renewal_requested_due_at',
+    'renewal_reason',
+    'renewal_count',
+    'due_reminder_sent_at',
+    'overdue_reminder_sent_at',
     'fine_amount',
+    'fine_paid_at',
+    'fine_payment_method',
+    'fine_receipt_number',
+    'fine_recorded_by_user_id',
     'notes',
 ])]
 class Borrowing extends Model
@@ -30,6 +40,12 @@ class Borrowing extends Model
     use HasFactory;
 
     public const float DAILY_FINE_RATE = 1.00;
+
+    public const int MAX_ACTIVE_BORROWINGS = 3;
+
+    public const int MAX_RENEWALS = 2;
+
+    public const int DEFAULT_RENEWAL_DAYS = 7;
 
     /**
      * Automatically sync cached book_title and member_name columns when saving.
@@ -63,6 +79,11 @@ class Borrowing extends Model
             'due_at' => 'date',
             'return_requested_at' => 'date',
             'returned_at' => 'date',
+            'renewal_requested_due_at' => 'date',
+            'renewal_count' => 'integer',
+            'due_reminder_sent_at' => 'datetime',
+            'overdue_reminder_sent_at' => 'datetime',
+            'fine_paid_at' => 'datetime',
             'status' => BorrowingStatus::class,
             'fine_amount' => 'decimal:2',
         ];
@@ -99,6 +120,57 @@ class Borrowing extends Model
     }
 
     /**
+     * Get the administrator who recorded the fine payment.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function fineRecordedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'fine_recorded_by_user_id');
+    }
+
+    /**
+     * Determine whether this borrowing can currently request a due date extension.
+     */
+    public function canRequestRenewal(): bool
+    {
+        $maxRenewals = (int) LibrarySetting::current()['max_renewals'];
+
+        return $this->status === BorrowingStatus::Borrowed
+            && ($this->renewal_status ?? 'none') !== 'requested'
+            && ($this->renewal_count ?? 0) < $maxRenewals
+            && ! $this->isOverdue();
+    }
+
+    /**
+     * Determine whether this borrowing's fine has been paid.
+     */
+    public function isFinePaid(): bool
+    {
+        return $this->fine_paid_at !== null;
+    }
+
+    /**
+     * Determine whether this borrowing currently carries an unpaid fine.
+     */
+    public function hasUnpaidFine(): bool
+    {
+        if ($this->isFinePaid()) {
+            return false;
+        }
+
+        if ($this->status === BorrowingStatus::Returned) {
+            return (float) $this->fine_amount > 0;
+        }
+
+        if (in_array($this->status, [BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested], true)) {
+            return $this->calculateFine() > 0;
+        }
+
+        return false;
+    }
+
+    /**
      * Calculate overdue days for a given reference or return date.
      */
     public function overdueDays(?CarbonInterface $referenceDate = null): int
@@ -132,6 +204,8 @@ class Borrowing extends Model
      */
     public function calculateFine(?CarbonInterface $returnDate = null): float
     {
-        return round($this->overdueDays($returnDate) * self::DAILY_FINE_RATE, 2);
+        $rate = (float) LibrarySetting::current()['daily_fine_rate'];
+
+        return round($this->overdueDays($returnDate) * $rate, 2);
     }
 }
