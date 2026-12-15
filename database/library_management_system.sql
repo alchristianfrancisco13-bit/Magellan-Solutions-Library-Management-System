@@ -1,0 +1,590 @@
+/*M!999999\- enable the sandbox mode */ 
+-- MariaDB dump 10.19  Distrib 10.11.19-MariaDB, for Win64 (AMD64)
+--
+-- Host: localhost    Database: library_management_system
+-- ------------------------------------------------------
+-- Server version	10.11.19-MariaDB
+
+/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
+/*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;
+/*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;
+/*!40101 SET NAMES utf8mb4 */;
+/*!40103 SET @OLD_TIME_ZONE=@@TIME_ZONE */;
+/*!40103 SET TIME_ZONE='+00:00' */;
+/*!40014 SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0 */;
+/*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;
+/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;
+/*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;
+
+--
+-- Table structure for table `books`
+--
+
+DROP TABLE IF EXISTS `books`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `books` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `category_id` bigint(20) unsigned DEFAULT NULL,
+  `isbn` varchar(32) NOT NULL,
+  `title` varchar(255) NOT NULL,
+  `author` varchar(255) NOT NULL,
+  `publisher` varchar(255) DEFAULT NULL,
+  `published_year` smallint(5) unsigned DEFAULT NULL,
+  `shelf_location` varchar(64) DEFAULT NULL,
+  `total_copies` int(10) unsigned NOT NULL DEFAULT 1,
+  `available_copies` int(10) unsigned NOT NULL DEFAULT 1,
+  `description` text DEFAULT NULL,
+  `cover_image` varchar(255) DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `books_isbn_unique` (`isbn`),
+  KEY `books_category_id_foreign` (`category_id`),
+  KEY `books_title_index` (`title`),
+  KEY `books_author_index` (`author`),
+  CONSTRAINT `books_category_id_foreign` FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB AUTO_INCREMENT=11 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `books`
+--
+
+LOCK TABLES `books` WRITE;
+/*!40000 ALTER TABLE `books` DISABLE KEYS */;
+INSERT INTO `books` VALUES
+(2,1,'9780201633610','Data Structure and Algo','Erich Gamma, Richard Helm, Ralph Johnson, John Vlissides','Addison-Wesley',1994,'CS-104',3,3,'Elements of reusable object-oriented software.','books/ABxg0ugUGwLNtB56qmijqYxRQbb046Eqk3ueK3BO.jpg','2026-12-13 16:47:33','2026-12-13 17:13:18'),
+(4,2,'9780743273565','The Great Gatsby','F. Scott Fitzgerald','Scribner',1925,'FIC-12',6,6,'A portrait of the Jazz Age in all of its decadence and excess.','books/aDLHrFTLVwg9UxWk0DWjS99MM1mXhxry0ZI8BjRk.jpg','2026-12-13 16:47:33','2026-12-13 17:11:52'),
+(5,2,'9780061120084','To Kill a Mockingbird','Harper Lee','Harper Perennial',1960,'FIC-18',4,4,'A classic novel of justice and compassion in the American South.','books/32Npsb1bG9Z4h1exrNIDI40UIxDoRNnYYnhGOVHl.jpg','2026-12-13 16:47:33','2026-12-13 17:11:03'),
+(8,5,'9780307887894','The Lean Startup','Eric Ries','Crown Business',2011,'BUS-03',3,3,'How today’s entrepreneurs use continuous innovation to create radically successful businesses.','books/hCa1wARtNcsGjoBFTa6Eus1dVD1djgr2fX50tcP4.jpg','2026-12-13 16:47:33','2026-12-13 17:11:27'),
+(9,4,'123','Book of Dictator','Hitler','Hitler',1940,'His-01',3,2,'Sieg Hiel','books/G7UJqXbzmU8V65zghABPezssdis7iq2QlxHdD0JW.jpg','2026-12-13 17:01:07','2026-12-13 22:06:47');
+/*!40000 ALTER TABLE `books` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `borrow_returns`
+--
+
+DROP TABLE IF EXISTS `borrow_returns`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `borrow_returns` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `borrowing_id` bigint(20) unsigned NOT NULL,
+  `book_id` bigint(20) unsigned NOT NULL,
+  `book_title` varchar(255) DEFAULT NULL,
+  `member_id` bigint(20) unsigned NOT NULL,
+  `member_name` varchar(255) DEFAULT NULL,
+  `requested_by_user_id` bigint(20) unsigned DEFAULT NULL,
+  `confirmed_by_user_id` bigint(20) unsigned DEFAULT NULL,
+  `borrowed_at` date NOT NULL,
+  `due_at` date NOT NULL,
+  `return_requested_at` date DEFAULT NULL,
+  `returned_at` date DEFAULT NULL,
+  `status` varchar(32) NOT NULL,
+  `overdue_days` int(10) unsigned NOT NULL DEFAULT 0,
+  `fine_amount` decimal(8,2) NOT NULL DEFAULT 0.00,
+  `notes` text DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `borrow_returns_borrowing_id_unique` (`borrowing_id`),
+  KEY `borrow_returns_book_id_foreign` (`book_id`),
+  KEY `borrow_returns_member_id_foreign` (`member_id`),
+  KEY `borrow_returns_requested_by_user_id_foreign` (`requested_by_user_id`),
+  KEY `borrow_returns_confirmed_by_user_id_foreign` (`confirmed_by_user_id`),
+  KEY `borrow_returns_status_index` (`status`),
+  CONSTRAINT `borrow_returns_book_id_foreign` FOREIGN KEY (`book_id`) REFERENCES `books` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `borrow_returns_borrowing_id_foreign` FOREIGN KEY (`borrowing_id`) REFERENCES `borrowings` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `borrow_returns_confirmed_by_user_id_foreign` FOREIGN KEY (`confirmed_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `borrow_returns_member_id_foreign` FOREIGN KEY (`member_id`) REFERENCES `members` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `borrow_returns_requested_by_user_id_foreign` FOREIGN KEY (`requested_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `borrow_returns`
+--
+
+LOCK TABLES `borrow_returns` WRITE;
+/*!40000 ALTER TABLE `borrow_returns` DISABLE KEYS */;
+INSERT INTO `borrow_returns` VALUES
+(1,4,4,'The Great Gatsby',1,'Elena Reyes',2,NULL,'2026-12-02','2026-12-16',NULL,'2026-12-12','returned',0,0.00,'Returned on time.','2026-12-13 16:47:33','2026-12-13 16:47:33'),
+(2,5,9,'Book of Dictator',1,'Elena Reyes',2,NULL,'2026-12-14','2026-12-28',NULL,'2026-12-14','returned',0,0.00,'Requested via Client Portal (14-day loan).','2026-12-13 17:26:34','2026-12-13 17:26:43'),
+(3,6,9,'Book of Dictator',1,'Elena Reyes',2,NULL,'2026-12-14','2026-12-28',NULL,'2026-12-14','returned',0,0.00,'Requested via Client Portal (14-day loan).','2026-12-13 17:27:45','2026-12-13 17:28:07'),
+(4,7,9,'Book of Dictator',1,'Elena Reyes',2,NULL,'2026-12-14','2026-12-28',NULL,'2026-12-14','returned',0,0.00,'Requested via Client Portal (14-day loan).','2026-12-13 17:28:16','2026-12-13 17:28:27'),
+(5,8,9,'Book of Dictator',1,'Elena Reyes',2,NULL,'2026-12-14','2026-12-28',NULL,'2026-12-14','returned',0,0.00,'Requested via Client Portal (14-day loan).','2026-12-13 17:30:50','2026-12-13 17:31:05'),
+(6,9,9,'Book of Dictator',1,'Elena Reyes',2,NULL,'2026-12-14','2026-12-28',NULL,'2026-12-14','returned',0,0.00,'Requested via Client Portal (14-day loan).','2026-12-13 17:31:11','2026-12-13 17:35:25'),
+(7,10,9,'Book of Dictator',1,'Elena Reyes',2,NULL,'2026-12-14','2026-12-28','2026-12-14','2026-12-14','returned',0,0.00,'Borrowed via Client Portal (14-day loan).','2026-12-13 17:35:38','2026-12-13 17:35:54'),
+(8,11,9,'Book of Dictator',1,'Elena Reyes',2,NULL,'2026-12-14','2026-12-28','2026-12-14','2026-12-14','returned',0,0.00,'pwde ba?','2026-12-13 17:40:50','2026-12-13 17:42:22'),
+(9,13,9,'Book of Dictator',1,'Elena Reyes',2,NULL,'2026-12-14','2026-12-28','2026-12-14','2026-12-14','returned',0,0.00,'pwde ba? tanginamp','2026-12-13 17:47:41','2026-12-13 17:48:47');
+/*!40000 ALTER TABLE `borrow_returns` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `borrowings`
+--
+
+DROP TABLE IF EXISTS `borrowings`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `borrowings` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `book_id` bigint(20) unsigned NOT NULL,
+  `book_title` varchar(255) DEFAULT NULL,
+  `member_id` bigint(20) unsigned NOT NULL,
+  `member_name` varchar(255) DEFAULT NULL,
+  `borrowed_at` date NOT NULL,
+  `due_at` date NOT NULL,
+  `return_requested_at` date DEFAULT NULL,
+  `returned_at` date DEFAULT NULL,
+  `status` varchar(32) NOT NULL DEFAULT 'borrowed',
+  `fine_amount` decimal(8,2) NOT NULL DEFAULT 0.00,
+  `notes` text DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `borrowings_book_id_foreign` (`book_id`),
+  KEY `borrowings_member_id_foreign` (`member_id`),
+  KEY `borrowings_due_at_index` (`due_at`),
+  KEY `borrowings_status_index` (`status`),
+  CONSTRAINT `borrowings_book_id_foreign` FOREIGN KEY (`book_id`) REFERENCES `books` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `borrowings_member_id_foreign` FOREIGN KEY (`member_id`) REFERENCES `members` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB AUTO_INCREMENT=15 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `borrowings`
+--
+
+LOCK TABLES `borrowings` WRITE;
+/*!40000 ALTER TABLE `borrowings` DISABLE KEYS */;
+INSERT INTO `borrowings` VALUES
+(4,4,'The Great Gatsby',1,'Elena Reyes','2026-12-02','2026-12-16',NULL,'2026-12-12','returned',0.00,'Returned on time.','2026-12-13 16:47:33','2026-12-13 16:47:33'),
+(5,9,'Book of Dictator',1,'Elena Reyes','2026-12-14','2026-12-28',NULL,'2026-12-14','returned',0.00,'Requested via Client Portal (14-day loan).','2026-12-13 17:26:34','2026-12-13 17:26:43'),
+(6,9,'Book of Dictator',1,'Elena Reyes','2026-12-14','2026-12-28',NULL,'2026-12-14','returned',0.00,'Requested via Client Portal (14-day loan).','2026-12-13 17:27:45','2026-12-13 17:28:07'),
+(7,9,'Book of Dictator',1,'Elena Reyes','2026-12-14','2026-12-28',NULL,'2026-12-14','returned',0.00,'Requested via Client Portal (14-day loan).','2026-12-13 17:28:16','2026-12-13 17:28:27'),
+(8,9,'Book of Dictator',1,'Elena Reyes','2026-12-14','2026-12-28',NULL,'2026-12-14','returned',0.00,'Requested via Client Portal (14-day loan).','2026-12-13 17:30:50','2026-12-13 17:31:05'),
+(9,9,'Book of Dictator',1,'Elena Reyes','2026-12-14','2026-12-28',NULL,'2026-12-14','returned',0.00,'Requested via Client Portal (14-day loan).','2026-12-13 17:31:11','2026-12-13 17:35:25'),
+(10,9,'Book of Dictator',1,'Elena Reyes','2026-12-14','2026-12-28','2026-12-14','2026-12-14','returned',0.00,'Borrowed via Client Portal (14-day loan).','2026-12-13 17:35:38','2026-12-13 17:35:54'),
+(11,9,'Book of Dictator',1,'Elena Reyes','2026-12-14','2026-12-28','2026-12-14','2026-12-14','returned',0.00,'pwde ba?','2026-12-13 17:40:50','2026-12-13 17:42:22'),
+(12,9,'Book of Dictator',1,'Elena Reyes','2026-12-14','2026-12-28',NULL,NULL,'rejected',0.00,NULL,'2026-12-13 17:47:09','2026-12-13 17:47:23'),
+(13,9,'Book of Dictator',1,'Elena Reyes','2026-12-14','2026-12-28','2026-12-14','2026-12-14','returned',0.00,'pwde ba? tanginamp','2026-12-13 17:47:41','2026-12-13 17:48:47'),
+(14,9,'Book of Dictator',7,'Juan Paolo I. Peralta','2026-12-14','2026-12-18',NULL,NULL,'borrowed',0.00,'Hello, World!','2026-12-13 19:48:19','2026-12-13 19:50:07');
+/*!40000 ALTER TABLE `borrowings` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `cache`
+--
+
+DROP TABLE IF EXISTS `cache`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `cache` (
+  `key` varchar(255) NOT NULL,
+  `value` mediumtext NOT NULL,
+  `expiration` bigint(20) NOT NULL,
+  PRIMARY KEY (`key`),
+  KEY `cache_expiration_index` (`expiration`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `cache`
+--
+
+LOCK TABLES `cache` WRITE;
+/*!40000 ALTER TABLE `cache` DISABLE KEYS */;
+/*!40000 ALTER TABLE `cache` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `cache_locks`
+--
+
+DROP TABLE IF EXISTS `cache_locks`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `cache_locks` (
+  `key` varchar(255) NOT NULL,
+  `owner` varchar(255) NOT NULL,
+  `expiration` bigint(20) NOT NULL,
+  PRIMARY KEY (`key`),
+  KEY `cache_locks_expiration_index` (`expiration`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `cache_locks`
+--
+
+LOCK TABLES `cache_locks` WRITE;
+/*!40000 ALTER TABLE `cache_locks` DISABLE KEYS */;
+/*!40000 ALTER TABLE `cache_locks` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `categories`
+--
+
+DROP TABLE IF EXISTS `categories`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `categories` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `name` varchar(255) NOT NULL,
+  `slug` varchar(255) NOT NULL,
+  `description` varchar(500) DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `categories_name_unique` (`name`),
+  UNIQUE KEY `categories_slug_unique` (`slug`)
+) ENGINE=InnoDB AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `categories`
+--
+
+LOCK TABLES `categories` WRITE;
+/*!40000 ALTER TABLE `categories` DISABLE KEYS */;
+INSERT INTO `categories` VALUES
+(1,'Computer Science','computer-science','Programming, software architecture, databases, and systems engineering.','2026-12-13 16:47:33','2026-12-13 16:47:33'),
+(2,'Fiction','fiction','Classic and contemporary novels and literary fiction.','2026-12-13 16:47:33','2026-12-13 16:47:33'),
+(3,'Science & Math','science-math','Physics, mathematics, biology, and scientific inquiry.','2026-12-13 16:47:33','2026-12-13 16:47:33'),
+(4,'History','history','World history, biographies, and historical analysis.','2026-12-13 16:47:33','2026-12-13 16:47:33'),
+(5,'Business & Economics','business-economics','Management, finance, entrepreneurship, and economics.','2026-12-13 16:47:33','2026-12-13 16:47:33');
+/*!40000 ALTER TABLE `categories` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `failed_jobs`
+--
+
+DROP TABLE IF EXISTS `failed_jobs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `failed_jobs` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `uuid` varchar(255) NOT NULL,
+  `connection` varchar(255) NOT NULL,
+  `queue` varchar(255) NOT NULL,
+  `payload` longtext NOT NULL,
+  `exception` longtext NOT NULL,
+  `failed_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `failed_jobs_uuid_unique` (`uuid`),
+  KEY `failed_jobs_connection_queue_failed_at_index` (`connection`,`queue`,`failed_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `failed_jobs`
+--
+
+LOCK TABLES `failed_jobs` WRITE;
+/*!40000 ALTER TABLE `failed_jobs` DISABLE KEYS */;
+/*!40000 ALTER TABLE `failed_jobs` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `job_batches`
+--
+
+DROP TABLE IF EXISTS `job_batches`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `job_batches` (
+  `id` varchar(255) NOT NULL,
+  `name` varchar(255) NOT NULL,
+  `total_jobs` int(11) NOT NULL,
+  `pending_jobs` int(11) NOT NULL,
+  `failed_jobs` int(11) NOT NULL,
+  `failed_job_ids` longtext NOT NULL,
+  `options` mediumtext DEFAULT NULL,
+  `cancelled_at` int(11) DEFAULT NULL,
+  `created_at` int(11) NOT NULL,
+  `finished_at` int(11) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `job_batches`
+--
+
+LOCK TABLES `job_batches` WRITE;
+/*!40000 ALTER TABLE `job_batches` DISABLE KEYS */;
+/*!40000 ALTER TABLE `job_batches` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `jobs`
+--
+
+DROP TABLE IF EXISTS `jobs`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `jobs` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `queue` varchar(255) NOT NULL,
+  `payload` longtext NOT NULL,
+  `attempts` smallint(5) unsigned NOT NULL,
+  `reserved_at` int(10) unsigned DEFAULT NULL,
+  `available_at` int(10) unsigned NOT NULL,
+  `created_at` int(10) unsigned NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `jobs_queue_index` (`queue`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `jobs`
+--
+
+LOCK TABLES `jobs` WRITE;
+/*!40000 ALTER TABLE `jobs` DISABLE KEYS */;
+/*!40000 ALTER TABLE `jobs` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `members`
+--
+
+DROP TABLE IF EXISTS `members`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `members` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` bigint(20) unsigned DEFAULT NULL,
+  `member_code` varchar(32) NOT NULL,
+  `name` varchar(255) NOT NULL,
+  `email` varchar(255) NOT NULL,
+  `phone` varchar(32) DEFAULT NULL,
+  `address` varchar(255) DEFAULT NULL,
+  `status` varchar(32) NOT NULL DEFAULT 'active',
+  `joined_at` date NOT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `members_member_code_unique` (`member_code`),
+  UNIQUE KEY `members_email_unique` (`email`),
+  UNIQUE KEY `members_user_id_unique` (`user_id`),
+  KEY `members_name_index` (`name`),
+  KEY `members_status_index` (`status`),
+  CONSTRAINT `members_user_id_foreign` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB AUTO_INCREMENT=8 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `members`
+--
+
+LOCK TABLES `members` WRITE;
+/*!40000 ALTER TABLE `members` DISABLE KEYS */;
+INSERT INTO `members` VALUES
+(1,2,'LIB-1001','Elena Reyes','elena.reyes@example.com','0917-555-0101','14 Rizal Avenue, Quezon City','active','2026-04-14','2026-12-13 16:47:33','2026-12-13 17:30:48'),
+(6,4,'LIB-1006','Bading na Hitler','hitler@test.com','1234','malate','active','2026-12-14','2026-12-13 16:55:07','2026-12-14 16:04:11'),
+(7,5,'LIB-1007','Juan Paolo I. Peralta','paoloperalta246@gmail.com','09602022065','Upig, San Ildefonso, Bulacan','active','2026-12-14','2026-12-13 19:47:23','2026-12-13 19:47:23');
+/*!40000 ALTER TABLE `members` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `migrations`
+--
+
+DROP TABLE IF EXISTS `migrations`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `migrations` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `migration` varchar(255) NOT NULL,
+  `batch` int(11) NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB AUTO_INCREMENT=16 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `migrations`
+--
+
+LOCK TABLES `migrations` WRITE;
+/*!40000 ALTER TABLE `migrations` DISABLE KEYS */;
+INSERT INTO `migrations` VALUES
+(1,'0001_01_01_000000_create_users_table',1),
+(2,'0001_01_01_000001_create_cache_table',1),
+(3,'0001_01_01_000002_create_jobs_table',1),
+(4,'2026_12_14_003045_create_categories_table',1),
+(5,'2026_12_14_003046_create_books_table',1),
+(6,'2026_12_14_003047_create_members_table',1),
+(7,'2026_12_14_003048_create_borrowings_table',1),
+(8,'2026_12_14_004522_add_role_to_users_table',1),
+(9,'2026_12_14_004523_add_user_id_to_members_table',1),
+(10,'2026_12_14_010324_add_cover_image_to_books_table',2),
+(11,'2026_12_14_013251_add_return_requested_at_to_borrowings_table',3),
+(12,'2026_12_14_013810_create_notifications_table',4),
+(13,'2026_12_14_025728_add_avatar_to_users_table',5),
+(14,'2026_12_14_053059_create_borrow_returns_table',6),
+(15,'2026_12_14_053358_add_book_title_and_member_name_to_borrowings_and_borrow_returns_tables',7);
+/*!40000 ALTER TABLE `migrations` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `notifications`
+--
+
+DROP TABLE IF EXISTS `notifications`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `notifications` (
+  `id` char(36) NOT NULL,
+  `type` varchar(255) NOT NULL,
+  `notifiable_type` varchar(255) NOT NULL,
+  `notifiable_id` bigint(20) unsigned NOT NULL,
+  `data` text NOT NULL,
+  `read_at` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `notifications_notifiable_type_notifiable_id_index` (`notifiable_type`,`notifiable_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `notifications`
+--
+
+LOCK TABLES `notifications` WRITE;
+/*!40000 ALTER TABLE `notifications` DISABLE KEYS */;
+INSERT INTO `notifications` VALUES
+('0453c974-e5d3-4697-8cd2-82f6caaadd6b','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',1,'{\"type\":\"return_requested\",\"title\":\"Return Pending Confirmation\",\"message\":\"Elena Reyes (LIB-1001) returned \\\"Book of Dictator\\\". Please confirm receipt.\",\"action_url\":\"\\/borrowings?status=return_requested\",\"borrowing_id\":11}','2026-12-13 17:42:20','2026-12-13 17:42:16','2026-12-13 17:42:20'),
+('05a26b4a-6a04-4b20-907b-886eab2b3b42','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',2,'{\"type\":\"return_requested\",\"title\":\"Return Submitted\",\"message\":\"Your return request for \\\"Book of Dictator\\\" has been submitted. Awaiting administrator confirmation.\",\"action_url\":\"\\/client\\/borrowings?status=return_requested\",\"borrowing_id\":11}','2026-12-13 17:44:29','2026-12-13 17:42:16','2026-12-13 17:44:29'),
+('214fa832-0bd3-40fc-8b55-2e0d0e8f01e3','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',1,'{\"type\":\"borrow\",\"title\":\"New Book Borrowed\",\"message\":\"Elena Reyes (LIB-1001) borrowed \\\"Book of Dictator\\\" (due 2026-12-28).\",\"action_url\":\"\\/borrowings?status=borrowed\",\"borrowing_id\":11}','2026-12-13 17:40:58','2026-12-13 17:40:50','2026-12-13 17:40:58'),
+('29b2a5d3-1d4c-4519-85b9-0dde0cd8c7ca','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',1,'{\"type\":\"borrow_requested\",\"title\":\"Borrow Request Pending\",\"message\":\"Elena Reyes (LIB-1001) requested to borrow \\\"Book of Dictator\\\".\",\"action_url\":\"\\/borrowings?status=pending\",\"borrowing_id\":12}','2026-12-13 17:47:16','2026-12-13 17:47:09','2026-12-13 17:47:16'),
+('30817c48-26e6-45dc-9237-4960302b91d1','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',2,'{\"type\":\"borrow\",\"title\":\"Book Borrowed\",\"message\":\"You borrowed \\\"Book of Dictator\\\". Due on 2026-12-28.\",\"action_url\":\"\\/client\\/borrowings\",\"borrowing_id\":11}','2026-12-13 17:42:11','2026-12-13 17:40:50','2026-12-13 17:42:11'),
+('4fd5e6c4-3ab8-416b-bb8a-b3e3440b2273','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',5,'{\"type\":\"borrow_confirmed\",\"title\":\"Borrow Confirmed\",\"message\":\"Your borrow request for \\\"Book of Dictator\\\" has been approved. Due on 2026-12-18.\",\"action_url\":\"\\/client\\/borrowings?status=borrowed\",\"borrowing_id\":14}','2026-12-13 19:51:02','2026-12-13 19:50:07','2026-12-13 19:51:02'),
+('655ecea5-91ec-4f47-a30c-4f4b9a2a3827','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',2,'{\"type\":\"borrow_requested\",\"title\":\"Borrow Request Submitted\",\"message\":\"Your borrow request for \\\"Book of Dictator\\\" is awaiting administrator confirmation.\",\"action_url\":\"\\/client\\/borrowings?status=pending\",\"borrowing_id\":13}',NULL,'2026-12-13 17:47:41','2026-12-13 17:47:41'),
+('6a84a5ae-dfa9-4943-a509-d7e2e33d3433','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',2,'{\"type\":\"borrow_rejected\",\"title\":\"Borrow Request Declined\",\"message\":\"Your borrow request for \\\"Book of Dictator\\\" was declined by the administrator.\",\"action_url\":\"\\/client\\/borrowings\",\"borrowing_id\":12}',NULL,'2026-12-13 17:47:23','2026-12-13 17:47:23'),
+('90095bae-ffba-4724-b0ec-da3eeae31e62','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',1,'{\"type\":\"borrow_requested\",\"title\":\"Borrow Request Pending\",\"message\":\"Elena Reyes (LIB-1001) requested to borrow \\\"Book of Dictator\\\". Message: \\\"pwde ba? tanginamp\\\"\",\"action_url\":\"\\/borrowings?status=pending\",\"borrowing_id\":13}','2026-12-13 17:47:49','2026-12-13 17:47:41','2026-12-13 17:47:49'),
+('91ab9c8b-0a03-46fb-8bc5-5f52bcde9b31','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',2,'{\"type\":\"borrow_confirmed\",\"title\":\"Borrow Confirmed\",\"message\":\"Your borrow request for \\\"Book of Dictator\\\" has been approved. Due on 2026-12-28.\",\"action_url\":\"\\/client\\/borrowings?status=borrowed\",\"borrowing_id\":13}','2026-12-13 17:48:28','2026-12-13 17:48:00','2026-12-13 17:48:28'),
+('ab274386-8568-4d16-a138-5c766c2f14a9','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',1,'{\"type\":\"return_requested\",\"title\":\"Return Pending Confirmation\",\"message\":\"Elena Reyes (LIB-1001) returned \\\"Book of Dictator\\\". Please confirm receipt.\",\"action_url\":\"\\/borrowings?status=return_requested\",\"borrowing_id\":13}','2026-12-13 17:48:44','2026-12-13 17:48:37','2026-12-13 17:48:44'),
+('b0552ed4-a8a5-4caa-8077-e4d07cc88749','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',2,'{\"type\":\"return_confirmed\",\"title\":\"Return Confirmed\",\"message\":\"Your return for \\\"Book of Dictator\\\" has been confirmed by the administrator.\",\"action_url\":\"\\/client\\/borrowings?status=returned\",\"borrowing_id\":11}','2026-12-13 17:44:26','2026-12-13 17:42:22','2026-12-13 17:44:26'),
+('c1e3faf6-99a6-4982-9579-2613b3d29998','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',2,'{\"type\":\"return_confirmed\",\"title\":\"Return Confirmed\",\"message\":\"Your return for \\\"Book of Dictator\\\" has been confirmed by the administrator.\",\"action_url\":\"\\/client\\/borrowings?status=returned\",\"borrowing_id\":13}','2026-12-13 19:52:04','2026-12-13 17:48:47','2026-12-13 19:52:04'),
+('d6530c1f-9d28-416a-8ecb-d5aa6f6dd5b0','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',1,'{\"type\":\"borrow_requested\",\"title\":\"Borrow Request Pending\",\"message\":\"Juan Paolo I. Peralta (LIB-1007) requested to borrow \\\"Book of Dictator\\\". Message: \\\"Hello, World!\\\"\",\"action_url\":\"\\/borrowings?status=pending\",\"borrowing_id\":14}','2026-12-13 19:50:01','2026-12-13 19:48:19','2026-12-13 19:50:01'),
+('d7463dc1-fbbc-4592-9fee-654e89b2991b','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',2,'{\"type\":\"borrow_requested\",\"title\":\"Borrow Request Submitted\",\"message\":\"Your borrow request for \\\"Book of Dictator\\\" is awaiting administrator confirmation.\",\"action_url\":\"\\/client\\/borrowings?status=pending\",\"borrowing_id\":12}','2026-12-13 17:47:27','2026-12-13 17:47:09','2026-12-13 17:47:27'),
+('d7d3fcb7-5697-411e-8513-1895231d8f39','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',5,'{\"type\":\"borrow_requested\",\"title\":\"Borrow Request Submitted\",\"message\":\"Your borrow request for \\\"Book of Dictator\\\" is awaiting administrator confirmation.\",\"action_url\":\"\\/client\\/borrowings?status=pending\",\"borrowing_id\":14}','2026-12-13 19:48:23','2026-12-13 19:48:19','2026-12-13 19:48:23'),
+('ecc84ac3-9632-401d-9e35-3d9b2d603af3','App\\Notifications\\LibraryActivityNotification','App\\Models\\User',2,'{\"type\":\"return_requested\",\"title\":\"Return Submitted\",\"message\":\"Your return request for \\\"Book of Dictator\\\" has been submitted. Awaiting administrator confirmation.\",\"action_url\":\"\\/client\\/borrowings?status=return_requested\",\"borrowing_id\":13}',NULL,'2026-12-13 17:48:37','2026-12-13 17:48:37');
+/*!40000 ALTER TABLE `notifications` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `password_reset_tokens`
+--
+
+DROP TABLE IF EXISTS `password_reset_tokens`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `password_reset_tokens` (
+  `email` varchar(255) NOT NULL,
+  `token` varchar(255) NOT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`email`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `password_reset_tokens`
+--
+
+LOCK TABLES `password_reset_tokens` WRITE;
+/*!40000 ALTER TABLE `password_reset_tokens` DISABLE KEYS */;
+/*!40000 ALTER TABLE `password_reset_tokens` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `sessions`
+--
+
+DROP TABLE IF EXISTS `sessions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `sessions` (
+  `id` varchar(255) NOT NULL,
+  `user_id` bigint(20) unsigned DEFAULT NULL,
+  `ip_address` varchar(45) DEFAULT NULL,
+  `user_agent` text DEFAULT NULL,
+  `payload` longtext NOT NULL,
+  `last_activity` int(11) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `sessions_user_id_index` (`user_id`),
+  KEY `sessions_last_activity_index` (`last_activity`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `sessions`
+--
+
+LOCK TABLES `sessions` WRITE;
+/*!40000 ALTER TABLE `sessions` DISABLE KEYS */;
+INSERT INTO `sessions` VALUES
+('o3Q90RGc5NnqpkanPhFTQ2zpEqTjVPCHfq92RNV2',1,'127.0.0.1','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0','eyJfdG9rZW4iOiJnbW5Udk1PakVWYzhHRHVPTlg4ZHlUWG02VGtKU1laSWNYa1dNbVhNIiwiX2ZsYXNoIjp7Im9sZCI6W10sIm5ldyI6W119LCJsb2dpbl93ZWJfNTliYTM2YWRkYzJiMmY5NDAxNTgwZjAxNGM3ZjU4ZWE0ZTMwOTg5ZCI6MSwicGFzc3dvcmRfaGFzaF93ZWIiOiIyYWUzOTc0YmFlM2YzMGUwMTkwNjA2OGFjMGQ1MzZjODVhNTZkOGNlZDc5MGVkOGVkZjM2YWQxNDhhNWJjYjliIiwiX3ByZXZpb3VzIjp7InVybCI6Imh0dHA6XC9cL2xvY2FsaG9zdDo4MDAwXC9tZW1iZXJzIiwicm91dGUiOiJtZW1iZXJzLmluZGV4In19',1797296243),
+('QaghCBfSEMfw4DlOf5dIsRaHfrORNmf71Cij3Upa',4,'127.0.0.1','Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0','eyJfdG9rZW4iOiJPdXJTeXk1WjhBaEJHSEh2S2Y4R091MXBuOXgzaE1FSjhOQ3JvNnI5IiwiX2ZsYXNoIjp7Im9sZCI6W10sIm5ldyI6W119LCJsb2dpbl93ZWJfNTliYTM2YWRkYzJiMmY5NDAxNTgwZjAxNGM3ZjU4ZWE0ZTMwOTg5ZCI6NCwicGFzc3dvcmRfaGFzaF93ZWIiOiI1NjYzMTQyM2VkNmNmMjUxZmFiMjRhODZlMzY1NThlYThkZjIxMjEwYTU3Y2UzZDE2NzMzMmJlMDA5ZmZlNmJjIiwiX3ByZXZpb3VzIjp7InVybCI6Imh0dHA6XC9cL2xvY2FsaG9zdDo4MDAwXC9jbGllbnQiLCJyb3V0ZSI6ImNsaWVudC5jYXRhbG9nIn19',1797296317);
+/*!40000 ALTER TABLE `sessions` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `users`
+--
+
+DROP TABLE IF EXISTS `users`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `users` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `name` varchar(255) NOT NULL,
+  `email` varchar(255) NOT NULL,
+  `role` varchar(32) NOT NULL DEFAULT 'client',
+  `avatar` varchar(255) DEFAULT NULL,
+  `email_verified_at` timestamp NULL DEFAULT NULL,
+  `password` varchar(255) NOT NULL,
+  `remember_token` varchar(100) DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `users_email_unique` (`email`),
+  KEY `users_role_index` (`role`)
+) ENGINE=InnoDB AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `users`
+--
+
+LOCK TABLES `users` WRITE;
+/*!40000 ALTER TABLE `users` DISABLE KEYS */;
+INSERT INTO `users` VALUES
+(1,'Library Administrator','admin@library.com','admin','avatars/qstYGtOn2wWRFdRpxA9Po0ienETuX3XObZL2iUQd.jpg','2026-12-13 16:47:33','$2y$12$vwLFHZzW/R7.GQStPOHYxeOEWjnkjC0nL6/60ryyLsC2cXZ1THd/W',NULL,'2026-12-13 16:47:33','2026-12-14 16:42:02'),
+(2,'Elena Reyes','elena.reyes@example.com','client','avatars/3J3GOlRE2VCMuoYAcKO0G8LokbrTaJW7H4JHoU3D.jpg','2026-12-13 16:47:33','$2y$12$1RPN3VSIvD2trTAWL7sFfOnkxqoTEI6FDGJdG8AsWRyOSv06wIWTu',NULL,'2026-12-13 16:47:33','2026-12-13 19:01:33'),
+(4,'Bading na Hitler','hitler@test.com','client','avatars/i1aBFG3UkBCsXz8Gwv4TcobxBy4sShPvmlbGpPrM.webp',NULL,'$2y$12$aRBbBq8cnFaxOh5me0XEz.Y2kjdiUbNiWBMjo81VooXClzhsrwJd2',NULL,'2026-12-13 16:55:07','2026-12-14 15:31:57'),
+(5,'Juan Paolo I. Peralta','paoloperalta246@gmail.com','client',NULL,NULL,'$2y$12$3DYQ5IJHwj5CNpAIv7B6GOeNJ2SS0zy5xmbAAu9QWZo/8G1.AQ1gK',NULL,'2026-12-13 19:47:23','2026-12-13 19:47:23');
+/*!40000 ALTER TABLE `users` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Dumping routines for database 'library_management_system'
+--
+/*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
+
+/*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
+/*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;
+/*!40014 SET UNIQUE_CHECKS=@OLD_UNIQUE_CHECKS */;
+/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
+/*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;
+/*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
+/*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
+
+-- Dump completed on 2026-12-15  8:58:38
