@@ -49,12 +49,16 @@ class DueDateReminderService
             return null;
         }
 
-        $alreadyNotified = BookReservation::query()
+        $heldSlots = BookReservation::query()
             ->where('book_id', $book->id)
             ->where('status', ReservationStatus::Notified)
-            ->exists();
+            ->count()
+            + Borrowing::query()
+                ->where('book_id', $book->id)
+                ->where('status', BorrowingStatus::Pending)
+                ->count();
 
-        if ($alreadyNotified) {
+        if ($heldSlots >= $book->available_copies) {
             return null;
         }
 

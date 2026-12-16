@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\LibrarySetting;
+use App\Services\LiveStateService;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\DatabaseNotification;
 use Inertia\Middleware;
@@ -96,6 +97,9 @@ class HandleInertiaRequests extends Middleware
                 'success' => fn (): mixed => $request->session()->get('success'),
                 'error' => fn (): mixed => $request->session()->get('error'),
             ],
+            'liveVersion' => fn (): ?string => $request->user()
+                ? app(LiveStateService::class)->snapshotFor($request->user())['version']
+                : null,
         ];
     }
 }

@@ -152,6 +152,12 @@
                 <td class="label">Payment Method</td>
                 <td class="value">{{ $borrowing->fine_payment_method ?? 'Cash' }}</td>
             </tr>
+            @if ($borrowing->fine_payment_reference)
+                <tr>
+                    <td class="label">Payment Reference</td>
+                    <td class="value">{{ $borrowing->fine_payment_reference }}</td>
+                </tr>
+            @endif
             <tr>
                 <td class="label">Paid Timestamp</td>
                 <td class="value">{{ $borrowing->fine_paid_at?->format('M d, Y h:i A') }}</td>

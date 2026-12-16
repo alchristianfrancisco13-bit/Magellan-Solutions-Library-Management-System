@@ -45,8 +45,21 @@ const status = ref(props.filters.status ?? 'all');
 const showModal = ref(false);
 const reviewingBorrow = ref(null);
 const confirmingReturn = ref(null);
+const decliningRenewal = ref(null);
+const declineBorrowError = ref('');
+const declineReturnError = ref('');
+const declineRenewalError = ref('');
 
 const actionForm = useForm({});
+const rejectBorrowForm = useForm({
+    reason: '',
+});
+const rejectReturnForm = useForm({
+    reason: '',
+});
+const rejectRenewalForm = useForm({
+    reason: '',
+});
 
 const today = new Date().toISOString().slice(0, 10);
 const defaultDue = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
@@ -96,6 +109,9 @@ const submitBorrow = () => {
 };
 
 const openReviewBorrowModal = (borrowing) => {
+    rejectBorrowForm.reset();
+    rejectBorrowForm.clearErrors();
+    declineBorrowError.value = '';
     reviewingBorrow.value = borrowing;
 };
 
@@ -117,7 +133,14 @@ const submitRejectBorrow = () => {
         return;
     }
 
-    actionForm.patch(`/borrowings/${reviewingBorrow.value.id}/reject-borrow`, {
+    if (!rejectBorrowForm.reason.trim()) {
+        declineBorrowError.value = 'Please enter the reason for declining so the client can see it.';
+
+        return;
+    }
+
+    declineBorrowError.value = '';
+    rejectBorrowForm.patch(`/borrowings/${reviewingBorrow.value.id}/reject-borrow`, {
         preserveScroll: true,
         onSuccess: () => {
             reviewingBorrow.value = null;
@@ -126,6 +149,9 @@ const submitRejectBorrow = () => {
 };
 
 const openConfirmReturnModal = (borrowing) => {
+    rejectReturnForm.reset();
+    rejectReturnForm.clearErrors();
+    declineReturnError.value = '';
     confirmingReturn.value = borrowing;
 };
 
@@ -142,12 +168,55 @@ const submitConfirmReturn = () => {
     });
 };
 
+const submitRejectReturn = () => {
+    if (!confirmingReturn.value) {
+        return;
+    }
+
+    if (!rejectReturnForm.reason.trim()) {
+        declineReturnError.value = 'Please enter the reason why this return proof is declined.';
+
+        return;
+    }
+
+    declineReturnError.value = '';
+    rejectReturnForm.patch(`/borrowings/${confirmingReturn.value.id}/reject-return`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            confirmingReturn.value = null;
+        },
+    });
+};
+
 const approveRenewal = (id) => {
     actionForm.patch(`/borrowings/${id}/approve-renewal`, { preserveScroll: true });
 };
 
-const rejectRenewal = (id) => {
-    actionForm.patch(`/borrowings/${id}/reject-renewal`, { preserveScroll: true });
+const openRejectRenewalModal = (borrowing) => {
+    rejectRenewalForm.reset();
+    rejectRenewalForm.clearErrors();
+    declineRenewalError.value = '';
+    decliningRenewal.value = borrowing;
+};
+
+const submitRejectRenewal = () => {
+    if (!decliningRenewal.value) {
+        return;
+    }
+
+    if (!rejectRenewalForm.reason.trim()) {
+        declineRenewalError.value = 'Please enter a reason for declining this loan extension.';
+
+        return;
+    }
+
+    declineRenewalError.value = '';
+    rejectRenewalForm.patch(`/borrowings/${decliningRenewal.value.id}/reject-renewal`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            decliningRenewal.value = null;
+        },
+    });
 };
 
 const markPaidQuick = (id) => {
@@ -272,6 +341,25 @@ const { formatCurrency } = useCurrency();
                                     >
                                         <span class="font-semibold">Client message:</span> "{{ item.notes }}"
                                     </div>
+                                    <div
+                                        v-if="item.decline_reason"
+                                        class="mt-1.5 text-xs text-rose-800 dark:text-rose-200 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-400/35 rounded px-2.5 py-1 inline-block break-words max-w-xs sm:max-w-sm"
+                                    >
+                                        <span class="font-semibold">Decline reason:</span> "{{ item.decline_reason }}"
+                                    </div>
+                                    <div v-if="item.return_proof_url" class="mt-1.5 flex items-center gap-2">
+                                        <a
+                                            :href="item.return_proof_url"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-700 hover:underline"
+                                        >
+                                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Zm10.5-11.25h.008v.008h-.008V8.25Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" />
+                                            </svg>
+                                            <span>View Return Proof</span>
+                                        </a>
+                                    </div>
                                 </td>
                                 <td class="px-5 py-3.5">
                                     <div class="text-slate-800 font-medium">{{ item.member_name }}</div>
@@ -373,7 +461,7 @@ const { formatCurrency } = useCurrency();
                                         <button
                                             type="button"
                                             class="px-2.5 py-1.5 rounded-md border border-rose-200 bg-rose-50 text-rose-700 text-xs font-medium hover:bg-rose-100 cursor-pointer"
-                                            @click="rejectRenewal(item.id)"
+                                            @click="openRejectRenewalModal(item)"
                                         >
                                             Decline
                                         </button>
@@ -568,10 +656,25 @@ const { formatCurrency } = useCurrency();
                         </div>
                     </div>
 
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Decline Reason (required if declining — shown to client)
+                        </label>
+                        <textarea
+                            v-model="rejectBorrowForm.reason"
+                            rows="2"
+                            placeholder="Explain to the client why this borrow request is declined..."
+                            class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                        />
+                        <div v-if="declineBorrowError || rejectBorrowForm.errors.reason" class="text-xs text-rose-700 mt-1">
+                            {{ declineBorrowError || rejectBorrowForm.errors.reason }}
+                        </div>
+                    </div>
+
                     <div class="flex justify-between gap-2 pt-3 border-t border-slate-200">
                         <button
                             type="button"
-                            :disabled="actionForm.processing"
+                            :disabled="actionForm.processing || rejectBorrowForm.processing"
                             class="px-3.5 py-2 rounded-lg border border-rose-200 bg-rose-50 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
                             @click="submitRejectBorrow"
                         >
@@ -587,7 +690,7 @@ const { formatCurrency } = useCurrency();
                             </button>
                             <button
                                 type="button"
-                                :disabled="actionForm.processing"
+                                :disabled="actionForm.processing || rejectBorrowForm.processing"
                                 class="px-4 py-2 rounded-lg bg-[#0B1324] text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                                 @click="submitConfirmBorrow"
                             >
@@ -643,24 +746,151 @@ const { formatCurrency } = useCurrency();
                         </div>
                     </div>
 
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-semibold text-slate-700">Client Proof of Return</span>
+                            <a
+                                v-if="confirmingReturn.return_proof_url"
+                                :href="confirmingReturn.return_proof_url"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="text-[11px] font-semibold text-sky-700 hover:underline"
+                            >
+                                Open Full Size
+                            </a>
+                        </div>
+
+                        <div
+                            v-if="confirmingReturn.return_proof_url"
+                            class="rounded-lg border border-slate-200 bg-slate-50 p-2 flex items-center justify-center overflow-hidden"
+                        >
+                            <img
+                                :src="confirmingReturn.return_proof_url"
+                                alt="Proof of return"
+                                class="max-h-56 w-auto object-contain rounded"
+                            />
+                        </div>
+                        <div
+                            v-else
+                            class="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-800"
+                        >
+                            No proof photo was attached to this return request.
+                        </div>
+
+                        <div
+                            v-if="confirmingReturn.return_notes"
+                            class="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700"
+                        >
+                            <span class="font-semibold">Return Note:</span> "{{ confirmingReturn.return_notes }}"
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Decline Reason (required if declining proof — shown to client)
+                        </label>
+                        <input
+                            v-model="rejectReturnForm.reason"
+                            type="text"
+                            placeholder="Explain why the return proof photo is rejected..."
+                            class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                        />
+                        <div v-if="declineReturnError || rejectReturnForm.errors.reason" class="text-xs text-rose-700 mt-1">
+                            {{ declineReturnError || rejectReturnForm.errors.reason }}
+                        </div>
+                    </div>
+
+                    <div class="flex justify-between gap-2 pt-3 border-t border-slate-200">
+                        <button
+                            type="button"
+                            :disabled="rejectReturnForm.processing || actionForm.processing"
+                            class="px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                            @click="submitRejectReturn"
+                        >
+                            Decline Proof
+                        </button>
+                        <div class="flex gap-2">
+                            <button
+                                type="button"
+                                class="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                @click="confirmingReturn = null"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                :disabled="actionForm.processing || rejectReturnForm.processing"
+                                class="px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs font-medium hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+                                @click="submitConfirmReturn"
+                            >
+                                Confirm Return
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div
+            v-if="decliningRenewal"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4"
+        >
+            <div class="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between bg-slate-50/70">
+                    <h2 class="text-base font-semibold text-slate-900">Decline Loan Extension</h2>
+                    <button
+                        type="button"
+                        class="text-slate-500 hover:text-slate-800 text-xs font-medium cursor-pointer"
+                        @click="decliningRenewal = null"
+                    >
+                        Close
+                    </button>
+                </div>
+
+                <form class="p-6 space-y-4" @submit.prevent="submitRejectRenewal">
+                    <div class="p-3.5 rounded-lg border border-slate-200 bg-slate-50/60 text-xs space-y-1">
+                        <div class="font-semibold text-sm text-slate-900">{{ decliningRenewal.book_title }}</div>
+                        <div class="text-slate-600">
+                            {{ decliningRenewal.member_name }} · Requested due date: {{ decliningRenewal.renewal_requested_due_at }}
+                        </div>
+                        <div v-if="decliningRenewal.renewal_reason" class="text-slate-600 italic">
+                            Client note: "{{ decliningRenewal.renewal_reason }}"
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">
+                            Reason for Declining Extension *
+                        </label>
+                        <textarea
+                            v-model="rejectRenewalForm.reason"
+                            rows="3"
+                            required
+                            placeholder="Explain to the client why this extension cannot be granted..."
+                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                        <div v-if="declineRenewalError || rejectRenewalForm.errors.reason" class="text-xs text-rose-700 mt-1">
+                            {{ declineRenewalError || rejectRenewalForm.errors.reason }}
+                        </div>
+                    </div>
+
                     <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
                         <button
                             type="button"
                             class="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-                            @click="confirmingReturn = null"
+                            @click="decliningRenewal = null"
                         >
                             Cancel
                         </button>
                         <button
-                            type="button"
-                            :disabled="actionForm.processing"
-                            class="px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs font-medium hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
-                            @click="submitConfirmReturn"
+                            type="submit"
+                            :disabled="rejectRenewalForm.processing"
+                            class="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-medium hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
                         >
-                            Confirm Return
+                            Confirm Decline
                         </button>
                     </div>
-                </div>
+                </form>
             </div>
         </div>
     </AppLayout>

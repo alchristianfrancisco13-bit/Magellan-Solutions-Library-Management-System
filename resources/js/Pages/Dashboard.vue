@@ -1,6 +1,6 @@
 <script setup>
-import { computed } from 'vue';
-import { Head, Link, router } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../Layouts/AppLayout.vue';
 import { useCurrency } from '../composables/useCurrency';
 import magellanIcon from '../../images/magellan-icon.png';
@@ -88,8 +88,49 @@ const barHeight = (value) => {
     return `${Math.max(10, Math.round((count / maxMonthlyActivity.value) * 100))}%`;
 };
 
-const returnBook = (id) => {
-    router.patch(`/borrowings/${id}/return`, {}, { preserveScroll: true });
+const confirmingReturnItem = ref(null);
+const declineReturnError = ref('');
+const rejectReturnForm = useForm({
+    reason: '',
+});
+
+const openReturnProofModal = (item) => {
+    rejectReturnForm.reset();
+    declineReturnError.value = '';
+    confirmingReturnItem.value = item;
+};
+
+const confirmReturnFromDashboard = () => {
+    if (!confirmingReturnItem.value) {
+        return;
+    }
+
+    router.patch(`/borrowings/${confirmingReturnItem.value.id}/return`, {}, {
+        preserveScroll: true,
+        onSuccess: () => {
+            confirmingReturnItem.value = null;
+        },
+    });
+};
+
+const rejectReturnFromDashboard = () => {
+    if (!confirmingReturnItem.value) {
+        return;
+    }
+
+    if (!rejectReturnForm.reason.trim()) {
+        declineReturnError.value = 'Please enter the reason why this return proof is declined.';
+
+        return;
+    }
+
+    declineReturnError.value = '';
+    rejectReturnForm.patch(`/borrowings/${confirmingReturnItem.value.id}/reject-return`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            confirmingReturnItem.value = null;
+        },
+    });
 };
 
 const { formatCurrency } = useCurrency();
@@ -457,9 +498,9 @@ const { formatCurrency } = useCurrency();
                                             v-else-if="item.status === 'return_requested'"
                                             type="button"
                                             class="px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-medium hover:bg-emerald-800 cursor-pointer transition-colors shadow-xs"
-                                            @click="returnBook(item.id)"
+                                            @click="openReturnProofModal(item)"
                                         >
-                                            Confirm Return
+                                            Review Return
                                         </button>
                                         <span v-else-if="item.status === 'borrowed'" class="text-xs text-slate-500">
                                             Awaiting Client Return
@@ -715,6 +756,108 @@ const { formatCurrency } = useCurrency();
                         </Link>
                         <div v-if="topBorrowers.length === 0" class="px-5 py-8 text-center text-xs text-slate-500">
                             No active borrowers yet.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div
+            v-if="confirmingReturnItem"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4"
+        >
+            <div class="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between bg-slate-50/70">
+                    <h2 class="text-base font-semibold text-slate-900">Review Return Proof</h2>
+                    <button
+                        type="button"
+                        class="text-slate-500 hover:text-slate-800 text-xs font-medium cursor-pointer"
+                        @click="confirmingReturnItem = null"
+                    >
+                        Close
+                    </button>
+                </div>
+
+                <div class="p-6 space-y-4">
+                    <div class="p-3.5 rounded-lg border border-slate-200 bg-slate-50/60">
+                        <div class="font-semibold text-sm text-slate-900">{{ confirmingReturnItem.book_title }}</div>
+                        <div class="text-xs text-slate-600 mt-0.5">
+                            {{ confirmingReturnItem.member_name }} ({{ confirmingReturnItem.member_code }})
+                        </div>
+                    </div>
+
+                    <div v-if="confirmingReturnItem.return_proof_url" class="space-y-1.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-semibold text-slate-700">Proof of Return Photo</span>
+                            <a
+                                :href="confirmingReturnItem.return_proof_url"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="text-[11px] font-semibold text-sky-700 hover:underline"
+                            >
+                                Open Full Size
+                            </a>
+                        </div>
+                        <div class="rounded-lg border border-slate-200 bg-slate-50 p-2 flex items-center justify-center overflow-hidden">
+                            <img
+                                :src="confirmingReturnItem.return_proof_url"
+                                alt="Proof of return"
+                                class="max-h-56 w-auto object-contain rounded"
+                            />
+                        </div>
+                    </div>
+                    <div
+                        v-else
+                        class="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-800"
+                    >
+                        No proof photo was attached to this return request.
+                    </div>
+
+                    <div
+                        v-if="confirmingReturnItem.return_notes"
+                        class="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700"
+                    >
+                        <span class="font-semibold">Return Note:</span> "{{ confirmingReturnItem.return_notes }}"
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">
+                            Decline Reason (required if declining proof — shown to client)
+                        </label>
+                        <input
+                            v-model="rejectReturnForm.reason"
+                            type="text"
+                            placeholder="Explain why the photo is blurry or incorrect..."
+                            class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                        />
+                        <div v-if="declineReturnError || rejectReturnForm.errors.reason" class="text-xs text-rose-700 mt-1">
+                            {{ declineReturnError || rejectReturnForm.errors.reason }}
+                        </div>
+                    </div>
+
+                    <div class="flex justify-between gap-2 pt-3 border-t border-slate-200">
+                        <button
+                            type="button"
+                            class="px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-xs font-medium text-rose-700 hover:bg-rose-100 cursor-pointer"
+                            @click="rejectReturnFromDashboard"
+                        >
+                            Decline Proof
+                        </button>
+                        <div class="flex gap-2">
+                            <button
+                                type="button"
+                                class="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                @click="confirmingReturnItem = null"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                class="px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs font-medium hover:bg-emerald-800 cursor-pointer"
+                                @click="confirmReturnFromDashboard"
+                            >
+                                Confirm Return
+                            </button>
                         </div>
                     </div>
                 </div>

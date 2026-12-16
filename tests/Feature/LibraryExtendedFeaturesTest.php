@@ -13,7 +13,9 @@ use App\Models\Borrowing;
 use App\Models\Member;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -61,8 +63,12 @@ class LibraryExtendedFeaturesTest extends TestCase
                 ->where('reservations.0.queue_position', 1)
             );
 
+        Storage::fake('public');
+
         $this->actingAs($holder)
-            ->patch('/client/borrowings/'.$borrowing->id.'/return')
+            ->patch('/client/borrowings/'.$borrowing->id.'/return', [
+                'return_proof_image' => UploadedFile::fake()->image('proof.jpg'),
+            ])
             ->assertRedirect()
             ->assertSessionHas('success');
 
@@ -93,6 +99,130 @@ class LibraryExtendedFeaturesTest extends TestCase
 
         $reservation->refresh();
         $this->assertSame(ReservationStatus::Fulfilled, $reservation->status);
+    }
+
+    public function test_reserved_book_cannot_be_borrowed_by_other_clients_or_issued_to_others(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $holder = User::factory()->create();
+        $holderMember = Member::factory()->create(['user_id' => $holder->id]);
+
+        $waiter = User::factory()->create();
+        $waiterMember = Member::factory()->create(['user_id' => $waiter->id]);
+
+        $intruder = User::factory()->create();
+        $intruderMember = Member::factory()->create(['user_id' => $intruder->id]);
+
+        $book = Book::factory()->create([
+            'title' => 'Reserved Title',
+            'total_copies' => 1,
+            'available_copies' => 0,
+        ]);
+
+        $borrowing = Borrowing::factory()->create([
+            'book_id' => $book->id,
+            'member_id' => $holderMember->id,
+            'status' => BorrowingStatus::Borrowed,
+        ]);
+
+        // Waiter reserves while out of stock
+        $this->actingAs($waiter)
+            ->post('/client/books/'.$book->id.'/reserve')
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        // Holder returns book and Admin confirms return -> available_copies = 1, waiter = Notified
+        Storage::fake('public');
+        $this->actingAs($holder)->patch('/client/borrowings/'.$borrowing->id.'/return', [
+            'return_proof_image' => UploadedFile::fake()->image('reserved-proof.jpg'),
+        ]);
+        $this->actingAs($admin)->patch('/borrowings/'.$borrowing->id.'/return');
+
+        // Waiter sees can_borrow = true
+        $this->actingAs($waiter)
+            ->get('/client/books/'.$book->id)
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->where('book.can_borrow', true)
+                ->where('book.reserved_by_others', false)
+            );
+
+        // Intruder sees can_borrow = false and reserved_by_others = true
+        $this->actingAs($intruder)
+            ->get('/client/books/'.$book->id)
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->where('book.can_borrow', false)
+                ->where('book.reserved_by_others', true)
+            );
+
+        // Intruder cannot borrow a book already reserved by waiter
+        $this->actingAs($intruder)
+            ->post('/client/borrow', ['book_id' => $book->id])
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->assertSame(0, Borrowing::where('member_id', $intruderMember->id)->count());
+
+        // Admin cannot issue the reserved copy directly to intruder
+        $this->actingAs($admin)
+            ->post('/borrowings', [
+                'book_id' => $book->id,
+                'member_id' => $intruderMember->id,
+                'borrowed_at' => now()->toDateString(),
+                'due_at' => now()->addDays(14)->toDateString(),
+            ])
+            ->assertSessionHasErrors('book_id');
+
+        // Intruder CAN join waitlist behind waiter (#2) even while 1 copy sits held for waiter
+        $this->actingAs($intruder)
+            ->post('/client/books/'.$book->id.'/reserve')
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $intruderReservation = BookReservation::where('book_id', $book->id)
+            ->where('member_id', $intruderMember->id)
+            ->firstOrFail();
+        $this->assertSame(ReservationStatus::Waiting, $intruderReservation->status);
+
+        // Even as #2 in waitlist, intruder still cannot borrow while #1 waiter holds the 1 copy
+        $this->actingAs($intruder)
+            ->post('/client/borrow', ['book_id' => $book->id])
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        // Waiter submits borrow request (Pending) -> still blocks other clients while Pending admin approval
+        $this->actingAs($waiter)
+            ->post('/client/borrow', ['book_id' => $book->id])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $waiterPending = Borrowing::where('book_id', $book->id)
+            ->where('member_id', $waiterMember->id)
+            ->where('status', BorrowingStatus::Pending)
+            ->firstOrFail();
+
+        $latecomer = User::factory()->create();
+        $latecomerMember = Member::factory()->create(['user_id' => $latecomer->id]);
+
+        $this->actingAs($latecomer)
+            ->post('/client/borrow', ['book_id' => $book->id])
+            ->assertRedirect()
+            ->assertSessionHas('error');
+        $this->assertSame(0, Borrowing::where('member_id', $latecomerMember->id)->count());
+
+        // If waiter cancels their pending request, #2 intruder gets automatically notified next
+        $this->actingAs($waiter)
+            ->patch('/client/borrowings/'.$waiterPending->id.'/cancel')
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame(ReservationStatus::Notified, $intruderReservation->fresh()->status);
+
+        $this->actingAs($intruder)
+            ->post('/client/borrow', ['book_id' => $book->id])
+            ->assertRedirect()
+            ->assertSessionHas('success');
     }
 
     public function test_client_can_request_renewal_and_admin_can_approve_or_decline(): void
@@ -142,13 +272,23 @@ class LibraryExtendedFeaturesTest extends TestCase
             ->assertSessionHas('success');
 
         $this->actingAs($admin)
-            ->patch('/borrowings/'.$borrowing->id.'/reject-renewal')
+            ->patch('/borrowings/'.$borrowing->id.'/reject-renewal', [
+                'reason' => 'Another member is waiting in queue.',
+            ])
             ->assertRedirect()
             ->assertSessionHas('success');
 
         $borrowing->refresh();
         $this->assertSame('rejected', $borrowing->renewal_status);
+        $this->assertSame('Another member is waiting in queue.', $borrowing->renewal_decline_reason);
         $this->assertSame($newDue, $borrowing->due_at->toDateString());
+
+        $this->actingAs($client)
+            ->get('/client/borrowings')
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->where('borrowings.data.0.renewal_decline_reason', 'Another member is waiting in queue.')
+            );
     }
 
     public function test_client_can_rate_review_and_save_books_to_wishlist(): void
@@ -312,6 +452,123 @@ class LibraryExtendedFeaturesTest extends TestCase
                 ->has('fines.data', 1)
                 ->where('fines.data.0.fine_paid', true)
             );
+    }
+
+    public function test_client_can_upload_overdue_payment_receipt_and_admin_can_decline_or_confirm(): void
+    {
+        Storage::fake('public');
+
+        $admin = User::factory()->admin()->create();
+        $client = User::factory()->create();
+        $member = Member::factory()->create(['user_id' => $client->id]);
+        $otherClient = User::factory()->create();
+        Member::factory()->create(['user_id' => $otherClient->id]);
+
+        $book = Book::factory()->create(['title' => 'Domain Modeling']);
+
+        $fineLoan = Borrowing::factory()->create([
+            'book_id' => $book->id,
+            'member_id' => $member->id,
+            'borrowed_at' => now()->subDays(18)->toDateString(),
+            'due_at' => now()->subDays(4)->toDateString(),
+            'returned_at' => now()->subDay()->toDateString(),
+            'status' => BorrowingStatus::Returned,
+            'fine_amount' => 3.00,
+            'fine_paid_at' => null,
+        ]);
+
+        // Other client cannot pay someone else's fine
+        $this->actingAs($otherClient)
+            ->post('/client/fines/'.$fineLoan->id.'/pay', [
+                'payment_method' => 'GCash',
+                'payment_receipt_image' => UploadedFile::fake()->image('hack.jpg'),
+            ])
+            ->assertForbidden();
+
+        // Missing image fails validation
+        $this->actingAs($client)
+            ->post('/client/fines/'.$fineLoan->id.'/pay', [
+                'payment_method' => 'GCash',
+            ])
+            ->assertSessionHasErrors('payment_receipt_image');
+
+        // Client uploads initial receipt
+        $badReceipt = UploadedFile::fake()->image('unclear-gcash.jpg');
+        $this->actingAs($client)
+            ->post('/client/fines/'.$fineLoan->id.'/pay', [
+                'payment_method' => 'GCash',
+                'reference_number' => 'GCASH-111222',
+                'payment_receipt_image' => $badReceipt,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $fineLoan->refresh();
+        $badPath = $fineLoan->fine_payment_proof_image;
+        $this->assertNotNull($badPath);
+        $this->assertTrue($fineLoan->isFinePaymentPending());
+        Storage::disk('public')->assertExists($badPath);
+
+        $this->actingAs($admin)
+            ->get('/fines?status=pending_verification')
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->where('summary.pendingVerificationCount', 1)
+                ->where('fines.data.0.fine_payment_reference', 'GCASH-111222')
+                ->where('fines.data.0.fine_payment_proof_url', $fineLoan->finePaymentProofUrl())
+            );
+
+        // Admin declines unclear receipt with reason
+        $this->actingAs($admin)
+            ->patch('/borrowings/'.$fineLoan->id.'/reject-fine-payment', [
+                'reason' => 'Reference number is cropped out.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $fineLoan->refresh();
+        Storage::disk('public')->assertMissing($badPath);
+        $this->assertFalse($fineLoan->isFinePaymentPending());
+        $this->assertSame('Reference number is cropped out.', $fineLoan->fine_decline_reason);
+
+        $this->actingAs($client)
+            ->get('/client/fines?status=unpaid')
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->where('fines.data.0.fine_decline_reason', 'Reference number is cropped out.')
+            );
+
+        // Client re-uploads clear receipt
+        $clearReceipt = UploadedFile::fake()->image('clear-gcash.jpg');
+        $this->actingAs($client)
+            ->post('/client/fines/'.$fineLoan->id.'/pay', [
+                'payment_method' => 'GCash',
+                'reference_number' => 'GCASH-998877',
+                'payment_receipt_image' => $clearReceipt,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $fineLoan->refresh();
+        $this->assertNull($fineLoan->fine_decline_reason);
+        $this->assertTrue($fineLoan->isFinePaymentPending());
+
+        // Admin verifies & confirms paid -> official receipt PDF issued
+        $this->actingAs($admin)
+            ->patch('/borrowings/'.$fineLoan->id.'/pay-fine', [
+                'payment_method' => 'GCash',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $fineLoan->refresh();
+        $this->assertTrue($fineLoan->isFinePaid());
+        $this->assertSame('GCASH-998877', $fineLoan->fine_payment_reference);
+        $this->assertNotNull($fineLoan->fine_receipt_number);
+
+        $pdfResponse = $this->actingAs($client)->get('/borrowings/'.$fineLoan->id.'/receipt');
+        $pdfResponse->assertStatus(200);
+        $pdfResponse->assertHeader('content-type', 'application/pdf');
     }
 
     public function test_admin_actions_record_activity_logs_and_page_renders(): void

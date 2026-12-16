@@ -283,16 +283,32 @@ const { formatCurrency } = useCurrency();
                             <span
                                 class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-medium tabular-nums"
                                 :class="
-                                    book.available_copies > 0
+                                    book.can_borrow
                                         ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                        : 'border-rose-200 bg-rose-50 text-rose-800'
+                                        : book.reserved_by_others
+                                            ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                            : 'border-rose-200 bg-rose-50 text-rose-800'
                                 "
                             >
                                 <span
                                     class="w-1.5 h-1.5 rounded-full"
-                                    :class="book.available_copies > 0 ? 'bg-emerald-600' : 'bg-rose-600'"
+                                    :class="
+                                        book.can_borrow
+                                            ? 'bg-emerald-600'
+                                            : book.reserved_by_others
+                                                ? 'bg-amber-500'
+                                                : 'bg-rose-600'
+                                    "
                                 />
-                                {{ book.available_copies }} / {{ book.total_copies }} available
+                                {{
+                                    book.can_borrow
+                                        ? book.unreserved_available_copies > 0
+                                            ? `${book.unreserved_available_copies} / ${book.total_copies} available`
+                                            : 'Reserved for You'
+                                        : book.reserved_by_others
+                                            ? 'Reserved'
+                                            : `0 / ${book.total_copies} available`
+                                }}
                             </span>
 
                             <button
@@ -383,7 +399,7 @@ const { formatCurrency } = useCurrency();
                                 Active Loan
                             </span>
                             <button
-                                v-else-if="book.available_copies > 0"
+                                v-else-if="book.can_borrow"
                                 type="button"
                                 :disabled="!borrowEligibility.canBorrow"
                                 class="px-3.5 py-1.5 rounded-md bg-[#0B1324] text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"

@@ -25,6 +25,7 @@ use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -79,6 +80,8 @@ class BorrowingController extends Controller
                 'borrowed_at' => $borrowing->borrowed_at->toDateString(),
                 'due_at' => $borrowing->due_at->toDateString(),
                 'return_requested_at' => $borrowing->return_requested_at?->toDateString(),
+                'return_proof_url' => $borrowing->returnProofUrl(),
+                'return_notes' => $borrowing->return_notes,
                 'returned_at' => $borrowing->returned_at?->toDateString(),
                 'status' => $borrowing->status->value,
                 'is_overdue' => $borrowing->isOverdue(),
@@ -95,6 +98,8 @@ class BorrowingController extends Controller
                     ? $borrowing->calculateFine()
                     : (float) $borrowing->fine_amount,
                 'notes' => $borrowing->notes,
+                'decline_reason' => $borrowing->decline_reason,
+                'renewal_decline_reason' => $borrowing->renewal_decline_reason,
             ]);
 
         $pendingBorrowsCount = Borrowing::where('status', BorrowingStatus::Pending)->count();
@@ -154,8 +159,11 @@ class BorrowingController extends Controller
                 });
             });
 
+        $dailyRate = (float) LibrarySetting::current()['daily_fine_rate'];
+
         $records = (clone $baseQuery)
             ->when($status === 'unpaid', fn ($q) => $q->whereNull('fine_paid_at')->where('status', BorrowingStatus::Returned))
+            ->when($status === 'pending_verification', fn ($q) => $q->whereNull('fine_paid_at')->whereNotNull('fine_payment_submitted_at'))
             ->when($status === 'paid', fn ($q) => $q->whereNotNull('fine_paid_at'))
             ->when($status === 'accruing', function ($q) use ($today): void {
                 $q->whereIn('status', [BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested])
@@ -164,12 +172,12 @@ class BorrowingController extends Controller
             ->latest('due_at')
             ->paginate(12)
             ->withQueryString()
-            ->through(function (Borrowing $borrowing): array {
+            ->through(function (Borrowing $borrowing) use ($dailyRate): array {
                 $isActive = in_array($borrowing->status, [BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested], true);
                 $fine = $isActive ? $borrowing->calculateFine() : (float) $borrowing->fine_amount;
                 $overdueDays = $isActive
                     ? $borrowing->overdueDays()
-                    : (Borrowing::DAILY_FINE_RATE > 0 ? (int) round($fine / Borrowing::DAILY_FINE_RATE) : 0);
+                    : ($dailyRate > 0 ? (int) round($fine / $dailyRate) : 0);
 
                 return [
                     'id' => $borrowing->id,
@@ -187,6 +195,11 @@ class BorrowingController extends Controller
                     'fine_paid' => $borrowing->isFinePaid(),
                     'fine_paid_at' => $borrowing->fine_paid_at?->format('Y-m-d h:i A'),
                     'fine_payment_method' => $borrowing->fine_payment_method,
+                    'fine_payment_proof_url' => $borrowing->finePaymentProofUrl(),
+                    'fine_payment_reference' => $borrowing->fine_payment_reference,
+                    'fine_payment_submitted_at' => $borrowing->fine_payment_submitted_at?->format('Y-m-d h:i A'),
+                    'fine_payment_pending' => $borrowing->isFinePaymentPending(),
+                    'fine_decline_reason' => $borrowing->fine_decline_reason,
                     'fine_receipt_number' => $borrowing->fine_receipt_number,
                     'recorded_by' => $borrowing->fineRecordedBy?->name,
                 ];
@@ -210,6 +223,7 @@ class BorrowingController extends Controller
                 'paidTotal' => round((float) $returnedFines->whereNotNull('fine_paid_at')->sum('fine_amount'), 2),
                 'accruingTotal' => $accruingTotal,
                 'paidCount' => $returnedFines->whereNotNull('fine_paid_at')->count(),
+                'pendingVerificationCount' => $returnedFines->whereNull('fine_paid_at')->whereNotNull('fine_payment_submitted_at')->count(),
             ],
             'filters' => [
                 'status' => $status,
@@ -258,6 +272,8 @@ class BorrowingController extends Controller
                 'borrowed_at' => $borrowing->borrowed_at->toDateString(),
                 'due_at' => $borrowing->due_at->toDateString(),
                 'return_requested_at' => $borrowing->return_requested_at?->toDateString(),
+                'return_proof_url' => $borrowing->returnProofUrl(),
+                'return_notes' => $borrowing->return_notes,
                 'returned_at' => $borrowing->returned_at?->toDateString(),
                 'status' => $borrowing->status->value,
                 'is_overdue' => $borrowing->isOverdue(),
@@ -324,6 +340,12 @@ class BorrowingController extends Controller
             if (! $book->isAvailable()) {
                 throw ValidationException::withMessages([
                     'book_id' => 'No available copies remain for the selected book.',
+                ]);
+            }
+
+            if (! $book->canBeBorrowedBy($member)) {
+                throw ValidationException::withMessages([
+                    'book_id' => 'All available copies of this book are currently reserved by waitlisted or pending clients.',
                 ]);
             }
 
@@ -461,6 +483,12 @@ class BorrowingController extends Controller
                 return;
             }
 
+            if (! $book->canBeBorrowedBy($member, $lockedBorrowing->id)) {
+                $errorMessage = 'Available copies are currently reserved for a waitlisted member ahead in the queue.';
+
+                return;
+            }
+
             $unpaidFinesTotal = $member->unpaidFinesTotal();
             if ($unpaidFinesTotal > 0) {
                 $errorMessage = sprintf(
@@ -549,14 +577,19 @@ class BorrowingController extends Controller
     /**
      * Decline a pending client borrow request.
      */
-    public function rejectBorrow(Borrowing $borrowing): RedirectResponse
+    public function rejectBorrow(Request $request, Borrowing $borrowing, DueDateReminderService $reminderService): RedirectResponse
     {
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $reason = trim((string) ($validated['reason'] ?? ''));
         $errorMessage = null;
         /** @var Borrowing|null $rejectedBorrowing */
         $rejectedBorrowing = null;
 
-        DB::transaction(function () use ($borrowing, &$errorMessage, &$rejectedBorrowing): void {
-            $lockedBorrowing = Borrowing::with(['book:id,title', 'member.user'])
+        DB::transaction(function () use ($borrowing, $reason, &$errorMessage, &$rejectedBorrowing): void {
+            $lockedBorrowing = Borrowing::with(['book:id,title,available_copies', 'member.user'])
                 ->lockForUpdate()
                 ->findOrFail($borrowing->id);
 
@@ -568,6 +601,7 @@ class BorrowingController extends Controller
 
             $lockedBorrowing->update([
                 'status' => BorrowingStatus::Rejected,
+                'decline_reason' => $reason !== '' ? $reason : null,
             ]);
 
             $rejectedBorrowing = $lockedBorrowing;
@@ -584,17 +618,36 @@ class BorrowingController extends Controller
             $clientUser = $rejectedBorrowing->member?->user;
 
             if ($clientUser) {
+                $message = $reason !== ''
+                    ? sprintf('Your borrow request for "%s" was declined. Reason: %s', $bookTitle, $reason)
+                    : sprintf('Your borrow request for "%s" was declined by the administrator.', $bookTitle);
+
                 $clientUser->notify(new LibraryActivityNotification(
                     type: 'borrow_rejected',
                     title: 'Borrow Request Declined',
-                    message: sprintf(
-                        'Your borrow request for "%s" was declined by the administrator.',
-                        $bookTitle,
-                    ),
-                    actionUrl: '/client/borrowings',
+                    message: $message,
+                    actionUrl: '/client/borrowings?status=rejected',
                     borrowingId: $rejectedBorrowing->id,
                 ));
             }
+
+            if ($rejectedBorrowing->book) {
+                $reminderService->notifyNextWaitlistedMember($rejectedBorrowing->book->fresh());
+            }
+
+            ActivityLog::record(
+                actor: $request->user(),
+                action: 'borrow_rejected',
+                subjectType: 'Borrowing',
+                subjectId: $rejectedBorrowing->id,
+                subjectLabel: $bookTitle,
+                description: sprintf(
+                    'Declined borrow request for "%s" (%s)%s.',
+                    $bookTitle,
+                    $rejectedBorrowing->member?->name ?? 'Member',
+                    $reason !== '' ? ': '.$reason : '',
+                ),
+            );
         }
 
         return back()->with('success', 'Borrow request declined.');
@@ -623,6 +676,7 @@ class BorrowingController extends Controller
             $locked->update([
                 'due_at' => $locked->renewal_requested_due_at->toDateString(),
                 'renewal_status' => 'approved',
+                'renewal_decline_reason' => null,
                 'renewal_count' => ($locked->renewal_count ?? 0) + 1,
                 'due_reminder_sent_at' => null,
             ]);
@@ -677,11 +731,16 @@ class BorrowingController extends Controller
      */
     public function rejectRenewal(Request $request, Borrowing $borrowing): RedirectResponse
     {
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $reason = trim((string) ($validated['reason'] ?? ''));
         $errorMessage = null;
         /** @var Borrowing|null $rejectedBorrowing */
         $rejectedBorrowing = null;
 
-        DB::transaction(function () use ($borrowing, &$errorMessage, &$rejectedBorrowing): void {
+        DB::transaction(function () use ($borrowing, $reason, &$errorMessage, &$rejectedBorrowing): void {
             $locked = Borrowing::with(['book:id,title', 'member.user'])
                 ->lockForUpdate()
                 ->findOrFail($borrowing->id);
@@ -694,6 +753,7 @@ class BorrowingController extends Controller
 
             $locked->update([
                 'renewal_status' => 'rejected',
+                'renewal_decline_reason' => $reason !== '' ? $reason : null,
             ]);
 
             $rejectedBorrowing = $locked;
@@ -710,14 +770,14 @@ class BorrowingController extends Controller
             $clientUser = $rejectedBorrowing->member?->user;
 
             if ($clientUser) {
+                $message = $reason !== ''
+                    ? sprintf('Your extension request for "%s" was declined. Reason: %s. Please return by %s.', $bookTitle, $reason, $rejectedBorrowing->due_at->toDateString())
+                    : sprintf('Your extension request for "%s" was declined. Please return by %s.', $bookTitle, $rejectedBorrowing->due_at->toDateString());
+
                 $clientUser->notify(new LibraryActivityNotification(
                     type: 'renewal_rejected',
                     title: 'Loan Renewal Declined',
-                    message: sprintf(
-                        'Your extension request for "%s" was declined. Please return by %s.',
-                        $bookTitle,
-                        $rejectedBorrowing->due_at->toDateString(),
-                    ),
+                    message: $message,
                     actionUrl: '/client/borrowings?status=borrowed',
                     borrowingId: $rejectedBorrowing->id,
                 ));
@@ -730,9 +790,10 @@ class BorrowingController extends Controller
                 subjectId: $rejectedBorrowing->id,
                 subjectLabel: $bookTitle,
                 description: sprintf(
-                    'Declined loan extension for "%s" (%s).',
+                    'Declined loan extension for "%s" (%s)%s.',
                     $bookTitle,
                     $rejectedBorrowing->member?->name ?? 'Member',
+                    $reason !== '' ? ': '.$reason : '',
                 ),
             );
         }
@@ -778,6 +839,7 @@ class BorrowingController extends Controller
                 'returned_at' => $returnedDate,
                 'status' => BorrowingStatus::Returned,
                 'fine_amount' => $fineApplied,
+                'decline_reason' => null,
             ]);
 
             BorrowReturn::updateOrCreate(
@@ -792,6 +854,8 @@ class BorrowingController extends Controller
                     'borrowed_at' => $lockedBorrowing->borrowed_at->toDateString(),
                     'due_at' => $lockedBorrowing->due_at->toDateString(),
                     'return_requested_at' => $lockedBorrowing->return_requested_at?->toDateString(),
+                    'return_proof_image' => $lockedBorrowing->return_proof_image,
+                    'return_notes' => $lockedBorrowing->return_notes,
                     'returned_at' => $returnedDate,
                     'status' => BorrowingStatus::Returned,
                     'overdue_days' => $lockedBorrowing->overdueDays($effectiveReturnDate),
@@ -860,6 +924,93 @@ class BorrowingController extends Controller
     }
 
     /**
+     * Decline a client-submitted return proof and revert the loan to active status.
+     */
+    public function rejectReturn(Request $request, Borrowing $borrowing): RedirectResponse
+    {
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $reason = trim((string) ($validated['reason'] ?? ''));
+        $errorMessage = null;
+        /** @var Borrowing|null $revertedBorrowing */
+        $revertedBorrowing = null;
+
+        DB::transaction(function () use ($borrowing, $reason, &$errorMessage, &$revertedBorrowing): void {
+            $locked = Borrowing::with(['book:id,title', 'member.user'])
+                ->lockForUpdate()
+                ->findOrFail($borrowing->id);
+
+            if ($locked->status !== BorrowingStatus::ReturnRequested) {
+                $errorMessage = 'Only pending return requests can be declined.';
+
+                return;
+            }
+
+            if ($locked->return_proof_image) {
+                Storage::disk('public')->delete($locked->return_proof_image);
+            }
+
+            BorrowReturn::query()
+                ->where('borrowing_id', $locked->id)
+                ->where('status', BorrowingStatus::ReturnRequested)
+                ->delete();
+
+            $locked->update([
+                'status' => BorrowingStatus::Borrowed,
+                'return_requested_at' => null,
+                'return_proof_image' => null,
+                'return_notes' => null,
+                'decline_reason' => $reason !== '' ? $reason : null,
+            ]);
+
+            $revertedBorrowing = $locked;
+        });
+
+        if ($errorMessage !== null) {
+            return back()->with('error', $errorMessage);
+        }
+
+        if ($revertedBorrowing) {
+            $this->markAdminNotificationsRead('return_requested', $revertedBorrowing->id);
+
+            $bookTitle = $revertedBorrowing->book?->title ?? $revertedBorrowing->book_title ?? 'your book';
+            $clientUser = $revertedBorrowing->member?->user;
+
+            if ($clientUser) {
+                $msg = $reason !== ''
+                    ? sprintf('Your return proof for "%s" was declined (%s). Please upload a clearer photo.', $bookTitle, $reason)
+                    : sprintf('Your return proof for "%s" was declined by the administrator. Please submit a clearer return photo.', $bookTitle);
+
+                $clientUser->notify(new LibraryActivityNotification(
+                    type: 'return_rejected',
+                    title: 'Return Proof Declined',
+                    message: $msg,
+                    actionUrl: '/client/borrowings?status=borrowed',
+                    borrowingId: $revertedBorrowing->id,
+                ));
+            }
+
+            ActivityLog::record(
+                actor: $request->user(),
+                action: 'return_rejected',
+                subjectType: 'Borrowing',
+                subjectId: $revertedBorrowing->id,
+                subjectLabel: $bookTitle,
+                description: sprintf(
+                    'Declined return proof for "%s" (%s)%s.',
+                    $bookTitle,
+                    $revertedBorrowing->member?->name ?? 'Member',
+                    $reason !== '' ? ': '.$reason : '',
+                ),
+            );
+        }
+
+        return back()->with('success', 'Return proof declined. Client has been notified to re-upload proof.');
+    }
+
+    /**
      * Mark a returned borrowing's overdue fine as paid and generate a receipt number.
      */
     public function markFinePaid(Request $request, Borrowing $borrowing): RedirectResponse
@@ -876,7 +1027,7 @@ class BorrowingController extends Controller
             return back()->with('error', 'This fine has already been marked as paid.');
         }
 
-        $paymentMethod = trim((string) ($validated['payment_method'] ?? 'Cash'));
+        $paymentMethod = trim((string) ($validated['payment_method'] ?? $borrowing->fine_payment_method ?? 'Cash'));
         $receiptNumber = sprintf('RCPT-%s-%04d', now()->format('Ymd'), $borrowing->id);
         $paidAt = now();
 
@@ -885,6 +1036,7 @@ class BorrowingController extends Controller
                 'fine_paid_at' => $paidAt,
                 'fine_payment_method' => $paymentMethod !== '' ? $paymentMethod : 'Cash',
                 'fine_receipt_number' => $receiptNumber,
+                'fine_decline_reason' => null,
                 'fine_recorded_by_user_id' => $request->user()?->id,
             ]);
 
@@ -896,8 +1048,11 @@ class BorrowingController extends Controller
                 ]);
         });
 
+        $this->markAdminNotificationsRead('fine_payment_submitted', $borrowing->id);
+
         $borrowing->load(['book:id,title', 'member.user']);
         $bookTitle = $borrowing->book?->title ?? $borrowing->book_title ?? 'Book';
+        $formattedAmount = LibrarySetting::formatMoney((float) $borrowing->fine_amount);
         $clientUser = $borrowing->member?->user;
 
         if ($clientUser) {
@@ -905,8 +1060,8 @@ class BorrowingController extends Controller
                 type: 'fine_paid',
                 title: 'Fine Payment Confirmed',
                 message: sprintf(
-                    'Payment of $%.2f for "%s" has been recorded (Receipt %s).',
-                    (float) $borrowing->fine_amount,
+                    'Payment of %s for "%s" has been confirmed (Receipt %s).',
+                    $formattedAmount,
                     $bookTitle,
                     $receiptNumber,
                 ),
@@ -922,8 +1077,8 @@ class BorrowingController extends Controller
             subjectId: $borrowing->id,
             subjectLabel: $bookTitle,
             description: sprintf(
-                'Marked fine of $%.2f paid (%s, Receipt %s) for %s.',
-                (float) $borrowing->fine_amount,
+                'Marked fine of %s paid (%s, Receipt %s) for %s.',
+                $formattedAmount,
                 $paymentMethod !== '' ? $paymentMethod : 'Cash',
                 $receiptNumber,
                 $borrowing->member?->name ?? $borrowing->member_name ?? 'Member',
@@ -932,6 +1087,72 @@ class BorrowingController extends Controller
         );
 
         return back()->with('success', sprintf('Fine marked as Paid (Receipt %s).', $receiptNumber));
+    }
+
+    /**
+     * Decline a client-submitted fine payment receipt with an explanation.
+     */
+    public function rejectFinePayment(Request $request, Borrowing $borrowing): RedirectResponse
+    {
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        if ($borrowing->isFinePaid() || $borrowing->fine_payment_submitted_at === null) {
+            return back()->with('error', 'Only pending fine payment receipts can be declined.');
+        }
+
+        $reason = trim((string) ($validated['reason'] ?? ''));
+
+        DB::transaction(function () use ($borrowing, $reason): void {
+            if ($borrowing->fine_payment_proof_image) {
+                Storage::disk('public')->delete($borrowing->fine_payment_proof_image);
+            }
+
+            $borrowing->update([
+                'fine_payment_method' => null,
+                'fine_payment_proof_image' => null,
+                'fine_payment_reference' => null,
+                'fine_payment_submitted_at' => null,
+                'fine_decline_reason' => $reason !== '' ? $reason : null,
+            ]);
+        });
+
+        $this->markAdminNotificationsRead('fine_payment_submitted', $borrowing->id);
+
+        $borrowing->load(['book:id,title', 'member.user']);
+        $bookTitle = $borrowing->book?->title ?? $borrowing->book_title ?? 'Book';
+        $clientUser = $borrowing->member?->user;
+
+        if ($clientUser) {
+            $message = $reason !== ''
+                ? sprintf('Your payment receipt for "%s" was declined. Reason: %s', $bookTitle, $reason)
+                : sprintf('Your payment receipt for "%s" was declined by the administrator. Please upload a valid receipt.', $bookTitle);
+
+            $clientUser->notify(new LibraryActivityNotification(
+                type: 'fine_payment_rejected',
+                title: 'Payment Receipt Declined',
+                message: $message,
+                actionUrl: '/client/fines?status=unpaid',
+                borrowingId: $borrowing->id,
+            ));
+        }
+
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'fine_payment_rejected',
+            subjectType: 'Borrowing',
+            subjectId: $borrowing->id,
+            subjectLabel: $bookTitle,
+            description: sprintf(
+                'Declined fine payment receipt for "%s" (%s)%s.',
+                $bookTitle,
+                $borrowing->member?->name ?? $borrowing->member_name ?? 'Member',
+                $reason !== '' ? ': '.$reason : '',
+            ),
+        );
+
+        return back()->with('success', 'Payment receipt declined. Client has been notified.');
     }
 
     /**
@@ -946,9 +1167,17 @@ class BorrowingController extends Controller
         $previousReceipt = $borrowing->fine_receipt_number;
 
         DB::transaction(function () use ($borrowing): void {
+            if ($borrowing->fine_payment_proof_image) {
+                Storage::disk('public')->delete($borrowing->fine_payment_proof_image);
+            }
+
             $borrowing->update([
                 'fine_paid_at' => null,
                 'fine_payment_method' => null,
+                'fine_payment_proof_image' => null,
+                'fine_payment_reference' => null,
+                'fine_payment_submitted_at' => null,
+                'fine_decline_reason' => null,
                 'fine_receipt_number' => null,
                 'fine_recorded_by_user_id' => null,
             ]);
@@ -1113,18 +1342,22 @@ class BorrowingController extends Controller
     /**
      * Cancel a reservation from the administrator waitlist queue.
      */
-    public function cancelReservation(Request $request, BookReservation $reservation): RedirectResponse
+    public function cancelReservation(Request $request, BookReservation $reservation, DueDateReminderService $reminderService): RedirectResponse
     {
         if (! in_array($reservation->status, [ReservationStatus::Waiting, ReservationStatus::Notified], true)) {
             return back()->with('error', 'This reservation is already finalized.');
         }
 
-        $reservation->load(['book:id,title', 'member:id,name,member_code']);
+        $reservation->load(['book:id,title,available_copies', 'member:id,name,member_code']);
 
         $reservation->update([
             'status' => ReservationStatus::Cancelled,
             'cancelled_at' => now(),
         ]);
+
+        if ($reservation->book) {
+            $reminderService->notifyNextWaitlistedMember($reservation->book->fresh());
+        }
 
         ActivityLog::record(
             actor: $request->user(),

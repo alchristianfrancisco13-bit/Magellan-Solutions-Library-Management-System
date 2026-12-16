@@ -184,7 +184,7 @@ const { formatCurrency } = useCurrency();
                         Active Loan
                     </span>
                     <button
-                        v-else-if="book.available_copies > 0"
+                        v-else-if="book.can_borrow"
                         type="button"
                         :disabled="!borrowEligibility.canBorrow"
                         class="px-5 py-2.5 rounded-lg bg-[#0A1628] text-white text-xs font-semibold uppercase tracking-wide hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs transition-colors"
@@ -220,7 +220,21 @@ const { formatCurrency } = useCurrency();
             </div>
 
             <div
-                v-if="!borrowEligibility.canBorrow && book.available_copies > 0"
+                v-if="book.reserved_by_others && !existingLoanStatus"
+                class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:text-amber-100 flex flex-wrap items-center justify-between gap-2"
+            >
+                <span>
+                    <span class="font-semibold">Currently Reserved:</span>
+                    {{
+                        myReservation
+                            ? `You are #${myReservation.queue_position ?? 1} on the waitlist. Another client ahead of you holds the current reservation.`
+                            : 'All available copies are currently reserved or pending approval for other clients. You may join the waitlist.'
+                    }}
+                </span>
+            </div>
+
+            <div
+                v-if="!borrowEligibility.canBorrow && book.can_borrow"
                 class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:text-amber-100 flex flex-wrap items-center justify-between gap-2"
             >
                 <span>
@@ -242,16 +256,32 @@ const { formatCurrency } = useCurrency();
                         <span
                             class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-medium tabular-nums"
                             :class="
-                                book.available_copies > 0
+                                book.can_borrow
                                     ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                    : 'border-rose-200 bg-rose-50 text-rose-800'
+                                    : book.reserved_by_others
+                                        ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                        : 'border-rose-200 bg-rose-50 text-rose-800'
                             "
                         >
                             <span
                                 class="w-1.5 h-1.5 rounded-full"
-                                :class="book.available_copies > 0 ? 'bg-emerald-600' : 'bg-rose-600'"
+                                :class="
+                                    book.can_borrow
+                                        ? 'bg-emerald-600'
+                                        : book.reserved_by_others
+                                            ? 'bg-amber-500'
+                                            : 'bg-rose-600'
+                                "
                             />
-                            {{ book.available_copies }} / {{ book.total_copies }} available
+                            {{
+                                book.can_borrow
+                                    ? book.unreserved_available_copies > 0
+                                        ? `${book.unreserved_available_copies} / ${book.total_copies} available`
+                                        : 'Reserved for You'
+                                    : book.reserved_by_others
+                                        ? 'Reserved'
+                                        : `0 / ${book.total_copies} available`
+                            }}
                         </span>
                     </div>
 

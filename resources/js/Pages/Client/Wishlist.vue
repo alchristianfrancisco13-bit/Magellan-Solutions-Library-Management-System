@@ -59,12 +59,22 @@ const reserveBook = (bookId) => {
                             <span
                                 class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-medium tabular-nums"
                                 :class="
-                                    item.available_copies > 0
+                                    item.can_borrow
                                         ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                        : 'border-rose-200 bg-rose-50 text-rose-800'
+                                        : item.reserved_by_others
+                                            ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                            : 'border-rose-200 bg-rose-50 text-rose-800'
                                 "
                             >
-                                {{ item.available_copies }} / {{ item.total_copies }} available
+                                {{
+                                    item.can_borrow
+                                        ? item.unreserved_available_copies > 0
+                                            ? `${item.unreserved_available_copies} / ${item.total_copies} available`
+                                            : 'Reserved for You'
+                                        : item.reserved_by_others
+                                            ? 'Reserved'
+                                            : `0 / ${item.total_copies} available`
+                                }}
                             </span>
                         </div>
 
@@ -121,10 +131,10 @@ const reserveBook = (bookId) => {
                                 :href="`/client/books/${item.book_id}`"
                                 class="px-3 py-1.5 rounded-lg bg-[#0B1324] text-white text-xs font-medium hover:bg-slate-800 transition-colors"
                             >
-                                {{ item.available_copies > 0 ? 'View & Borrow' : 'View Details' }}
+                                {{ item.can_borrow ? 'View & Borrow' : 'View Details' }}
                             </Link>
                             <button
-                                v-if="item.available_copies === 0 && !item.existing_loan_status && !item.is_reserved"
+                                v-if="!item.can_borrow && !item.existing_loan_status && !item.is_reserved"
                                 type="button"
                                 class="px-3 py-1.5 rounded-lg border border-sky-200 bg-sky-50 text-sky-800 text-xs font-semibold hover:bg-sky-100 cursor-pointer"
                                 @click="reserveBook(item.book_id)"

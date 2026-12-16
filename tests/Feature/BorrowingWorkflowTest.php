@@ -98,16 +98,27 @@ class BorrowingWorkflowTest extends TestCase
             'notes' => 'Needed for weekend project',
         ]);
 
-        $this->patch('/borrowings/'.$borrowing->id.'/reject-borrow')
+        $this->patch('/borrowings/'.$borrowing->id.'/reject-borrow', [
+            'reason' => 'Copy reserved for faculty review.',
+        ])
             ->assertRedirect()
             ->assertSessionHas('success');
 
         $borrowing->refresh();
         $book->refresh();
         $this->assertSame(BorrowingStatus::Rejected, $borrowing->status);
+        $this->assertSame('Copy reserved for faculty review.', $borrowing->decline_reason);
         $this->assertSame(2, $book->available_copies);
         $this->assertSame(1, $client->unreadNotifications()->count());
         $this->assertSame('Borrow Request Declined', $client->notifications()->first()->data['title']);
+        $this->assertStringContainsString('Copy reserved for faculty review.', $client->notifications()->first()->data['message']);
+
+        $this->actingAs($client)
+            ->get('/client/borrowings?status=rejected')
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->where('borrowings.data.0.decline_reason', 'Copy reserved for faculty review.')
+            );
     }
 
     public function test_admin_can_view_borrowed_books_and_due_dates_on_calendar(): void

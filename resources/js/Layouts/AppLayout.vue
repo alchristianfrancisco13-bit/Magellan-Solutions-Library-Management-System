@@ -1,8 +1,9 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { Link, router, usePage, usePoll } from '@inertiajs/vue3';
+import { Link, router, usePage } from '@inertiajs/vue3';
 import ThemeToggle from '../Components/ThemeToggle.vue';
 import AppFooter from '../Components/AppFooter.vue';
+import { useLiveSync } from '../composables/useLiveSync';
 import magellanLogoFull from '../../images/magellan-logo-full.png';
 
 defineProps({
@@ -21,8 +22,20 @@ const showFlash = ref(true);
 const mobileMenuOpen = ref(false);
 const notificationsOpen = ref(false);
 
-usePoll(10000, {
-    only: ['notifications'],
+const { syncStatus, liveToasts, dismissToast, checkNow } = useLiveSync();
+
+const syncBadgeLabel = computed(() => {
+    if (syncStatus.value === 'syncing') {
+        return 'Syncing';
+    }
+    if (syncStatus.value === 'paused') {
+        return 'Editing';
+    }
+    if (syncStatus.value === 'offline') {
+        return 'Offline';
+    }
+
+    return 'Live';
 });
 
 const currentPath = computed(() => page.url.split('?')[0]);
@@ -122,6 +135,7 @@ const isActive = (href) => {
 
 const openNotification = (item) => {
     notificationsOpen.value = false;
+    dismissToast(item.id);
 
     if (!item.is_read) {
         router.patch(
@@ -170,7 +184,7 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
         />
 
         <aside
-            class="fixed inset-y-0 left-0 z-50 w-68 bg-gradient-to-b from-[#071120] via-[#0B1B33] to-[#081224] text-slate-200 border-r border-slate-800/80 flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 shrink-0 shadow-xl lg:shadow-none"
+            class="fixed inset-y-0 left-0 z-50 w-68 bg-gradient-to-b from-[#071120] via-[#0B1B33] to-[#081224] text-slate-200 border-r border-slate-800/80 flex flex-col transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:z-30 lg:translate-x-0 shrink-0 shadow-xl lg:shadow-none"
             :class="mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'"
         >
             <div class="px-5 h-16 bg-white logo-surface border-b border-slate-200/90 flex items-center justify-between gap-2 shrink-0">
@@ -194,7 +208,7 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
                 </button>
             </div>
 
-            <div class="px-5 py-3 border-b border-white/[0.08] bg-white/[0.03]">
+            <div class="px-5 py-3 border-b border-white/[0.08] bg-white/[0.03] shrink-0">
                 <div class="text-[11px] font-semibold uppercase tracking-[0.14em] text-sky-400">
                     Library Management
                 </div>
@@ -203,7 +217,7 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
                 </div>
             </div>
 
-            <nav class="flex-1 px-3 py-5 space-y-6 overflow-y-auto">
+            <nav class="flex-1 px-3 py-5 space-y-6 overflow-y-auto sidebar-scroll">
                 <div v-for="section in navSections" :key="section.heading">
                     <div class="px-3 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400/90">
                         {{ section.heading }}
@@ -420,7 +434,7 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
                 </div>
             </nav>
 
-            <div v-if="authUser" class="p-4 border-t border-white/[0.08] bg-black/25 space-y-3">
+            <div v-if="authUser" class="p-4 border-t border-white/[0.08] bg-black/25 space-y-3 shrink-0">
                 <Link href="/profile" class="flex items-center gap-3 group">
                     <div class="w-9 h-9 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-semibold flex items-center justify-center shrink-0 overflow-hidden">
                         <img
@@ -499,6 +513,32 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
                     </div>
 
                     <div class="flex items-center gap-2.5 shrink-0">
+                        <button
+                            v-if="authUser"
+                            type="button"
+                            :title="
+                                syncStatus === 'paused'
+                                    ? 'Auto-refresh paused while modal or input is active — resumes automatically'
+                                    : 'Real-time sync active (click to check now)'
+                            "
+                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 bg-white text-slate-700 text-xs font-medium whitespace-nowrap hover:bg-slate-50 transition-colors cursor-pointer"
+                            @click="checkNow({ force: true })"
+                        >
+                            <span
+                                class="w-2 h-2 rounded-full shrink-0"
+                                :class="
+                                    syncStatus === 'syncing'
+                                        ? 'bg-sky-500 animate-pulse'
+                                        : syncStatus === 'paused'
+                                            ? 'bg-amber-500'
+                                            : syncStatus === 'offline'
+                                                ? 'bg-rose-500'
+                                                : 'bg-emerald-500 animate-pulse'
+                                "
+                            />
+                            <span class="hidden md:inline">{{ syncBadgeLabel }}</span>
+                        </button>
+
                         <span class="hidden sm:inline-flex items-center px-3 py-1 rounded-full bg-slate-100 text-slate-600 text-xs font-medium whitespace-nowrap">
                             {{ formattedDate }}
                         </span>
@@ -640,6 +680,51 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
             </main>
 
             <AppFooter :is-admin="isAdmin" />
+        </div>
+
+        <div
+            v-if="authUser && liveToasts.length > 0"
+            class="fixed bottom-5 right-5 z-[60] max-w-sm w-[calc(100vw-2.5rem)] space-y-2.5 pointer-events-none"
+        >
+            <div
+                v-for="toast in liveToasts"
+                :key="toast.id"
+                class="pointer-events-auto rounded-xl border border-slate-200 bg-white/95 backdrop-blur-md shadow-2xl p-3.5 flex items-start gap-3 transition-all"
+            >
+                <span
+                    class="mt-1.5 w-2.5 h-2.5 rounded-full shrink-0"
+                    :class="
+                        toast.type === 'return_requested' || toast.type === 'borrow_requested' || toast.type === 'fine_payment_submitted'
+                            ? 'bg-amber-500'
+                            : toast.type === 'return_confirmed' || toast.type === 'borrow_confirmed' || toast.type === 'fine_paid'
+                                ? 'bg-emerald-600'
+                                : 'bg-sky-600'
+                    "
+                />
+                <button
+                    type="button"
+                    class="min-w-0 flex-1 text-left cursor-pointer"
+                    @click="openNotification(toast)"
+                >
+                    <div class="text-xs font-semibold text-slate-900 truncate">
+                        {{ toast.title }}
+                    </div>
+                    <p class="text-xs text-slate-600 mt-0.5 leading-relaxed line-clamp-2">
+                        {{ toast.message }}
+                    </p>
+                    <div class="mt-1 text-[11px] font-medium text-sky-700">
+                        Open details &rarr;
+                    </div>
+                </button>
+                <button
+                    type="button"
+                    aria-label="Dismiss notification"
+                    class="text-xs font-semibold text-slate-400 hover:text-slate-700 px-1 py-0.5 cursor-pointer"
+                    @click="dismissToast(toast.id)"
+                >
+                    &times;
+                </button>
+            </div>
         </div>
     </div>
 </template>

@@ -9,6 +9,8 @@ use App\Models\BorrowReturn;
 use App\Models\Member;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -113,8 +115,19 @@ class ClientPortalTest extends TestCase
         $this->assertSame(0, $admin->unreadNotifications()->count());
         $this->assertSame(2, $client->unreadNotifications()->count());
 
+        Storage::fake('public');
+
         $this->actingAs($client)
             ->patch('/client/borrowings/'.$borrowing->id.'/return')
+            ->assertSessionHasErrors('return_proof_image');
+
+        $proofImage = UploadedFile::fake()->image('returned-book.jpg');
+
+        $this->actingAs($client)
+            ->patch('/client/borrowings/'.$borrowing->id.'/return', [
+                'return_proof_image' => $proofImage,
+                'return_notes' => 'Placed on desk, cover intact.',
+            ])
             ->assertRedirect()
             ->assertSessionHas('success');
 
@@ -122,6 +135,9 @@ class ClientPortalTest extends TestCase
         $book->refresh();
         $this->assertSame(BorrowingStatus::ReturnRequested, $borrowing->status);
         $this->assertNotNull($borrowing->return_requested_at);
+        $this->assertNotNull($borrowing->return_proof_image);
+        $this->assertSame('Placed on desk, cover intact.', $borrowing->return_notes);
+        Storage::disk('public')->assertExists($borrowing->return_proof_image);
         $this->assertSame(2, $book->available_copies);
 
         $this->assertDatabaseHas('borrow_returns', [
@@ -132,8 +148,18 @@ class ClientPortalTest extends TestCase
             'member_name' => $member->name,
             'requested_by_user_id' => $client->id,
             'confirmed_by_user_id' => null,
+            'return_proof_image' => $borrowing->return_proof_image,
+            'return_notes' => 'Placed on desk, cover intact.',
             'status' => BorrowingStatus::ReturnRequested->value,
         ]);
+
+        $this->actingAs($admin)
+            ->get('/borrowings?status=return_requested')
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->where('borrowings.data.0.return_proof_url', $borrowing->returnProofUrl())
+                ->where('borrowings.data.0.return_notes', 'Placed on desk, cover intact.')
+            );
 
         $this->actingAs($client)
             ->patch('/client/borrowings/'.$borrowing->id.'/return')
@@ -169,16 +195,55 @@ class ClientPortalTest extends TestCase
             'member_id' => $ownerMember->id,
         ]);
 
+        Storage::fake('public');
+
         $this->actingAs($otherClient)
             ->patch('/client/borrowings/'.$borrowing->id.'/return')
             ->assertForbidden();
 
+        $badProof = UploadedFile::fake()->image('blurry.png');
+
         $this->actingAs($owner)
-            ->patch('/client/borrowings/'.$borrowing->id.'/return')
+            ->patch('/client/borrowings/'.$borrowing->id.'/return', [
+                'return_proof_image' => $badProof,
+            ])
             ->assertRedirect()
             ->assertSessionHas('success');
 
-        $this->assertSame(1, $owner->unreadNotifications()->count());
+        $badProofPath = $borrowing->fresh()->return_proof_image;
+        Storage::disk('public')->assertExists($badProofPath);
+
+        $this->actingAs($admin)
+            ->patch('/borrowings/'.$borrowing->id.'/reject-return', [
+                'reason' => 'Photo is blurry, please retake.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        Storage::disk('public')->assertMissing($badProofPath);
+        $this->assertSame(BorrowingStatus::Borrowed, $borrowing->fresh()->status);
+        $this->assertNull($borrowing->fresh()->return_proof_image);
+        $this->assertSame('Photo is blurry, please retake.', $borrowing->fresh()->decline_reason);
+
+        $this->actingAs($owner)
+            ->get('/client/borrowings?status=borrowed')
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->where('borrowings.data.0.decline_reason', 'Photo is blurry, please retake.')
+            );
+
+        $clearProof = UploadedFile::fake()->image('clear-proof.jpg');
+
+        $this->actingAs($owner)
+            ->patch('/client/borrowings/'.$borrowing->id.'/return', [
+                'return_proof_image' => $clearProof,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertNull($borrowing->fresh()->decline_reason);
+
+        $this->assertSame(3, $owner->unreadNotifications()->count());
         $this->assertSame(1, $admin->unreadNotifications()->count());
 
         $this->actingAs($admin)
@@ -197,10 +262,11 @@ class ClientPortalTest extends TestCase
         $this->assertSame($ownerMember->name, $borrowReturn->member_name);
         $this->assertSame($owner->id, $borrowReturn->requested_by_user_id);
         $this->assertSame($admin->id, $borrowReturn->confirmed_by_user_id);
+        $this->assertSame($borrowing->return_proof_image, $borrowReturn->return_proof_image);
         $this->assertNotNull($borrowReturn->returned_at);
 
         $this->assertSame(0, $admin->unreadNotifications()->count());
-        $this->assertSame(2, $owner->unreadNotifications()->count());
+        $this->assertSame(4, $owner->unreadNotifications()->count());
 
         $this->actingAs($owner)
             ->post('/notifications/read-all')

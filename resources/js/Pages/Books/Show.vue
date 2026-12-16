@@ -387,7 +387,16 @@ const { formatCurrency } = useCurrency();
                                         {{ formatCurrency(item.estimated_fine) }}
                                     </span>
                                 </td>
-                                <td class="px-4 py-3 text-right">
+                                <td class="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                                    <a
+                                        v-if="item.return_proof_url"
+                                        :href="item.return_proof_url"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="text-xs font-semibold text-sky-700 hover:underline"
+                                    >
+                                        View Proof
+                                    </a>
                                     <button
                                         v-if="item.status === 'pending'"
                                         type="button"

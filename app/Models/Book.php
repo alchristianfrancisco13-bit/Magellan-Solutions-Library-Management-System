@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\BorrowingStatus;
+use App\Enums\ReservationStatus;
 use Database\Factories\BookFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -97,6 +99,90 @@ class Book extends Model
     public function isAvailable(): bool
     {
         return $this->available_copies > 0;
+    }
+
+    /**
+     * Count active reservations holding copies in the waitlist queue.
+     */
+    public function activeReservationsCount(): int
+    {
+        return $this->reservations()
+            ->whereIn('status', [ReservationStatus::Waiting, ReservationStatus::Notified])
+            ->count();
+    }
+
+    /**
+     * Count pending borrow requests awaiting administrator confirmation.
+     */
+    public function pendingBorrowingsCount(): int
+    {
+        return $this->borrowings()
+            ->where('status', BorrowingStatus::Pending)
+            ->count();
+    }
+
+    /**
+     * Count available copies not claimed by active reservations or pending borrow requests.
+     */
+    public function unreservedAvailableCopies(): int
+    {
+        $held = $this->activeReservationsCount() + $this->pendingBorrowingsCount();
+
+        return max(0, $this->available_copies - $held);
+    }
+
+    /**
+     * Determine whether the specified member is eligible to borrow or confirm a copy.
+     */
+    public function canBeBorrowedBy(?Member $member, ?int $ignoreBorrowingId = null): bool
+    {
+        if ($this->available_copies <= 0) {
+            return false;
+        }
+
+        $notifiedIds = $this->reservations()
+            ->where('status', ReservationStatus::Notified)
+            ->orderBy('id')
+            ->pluck('member_id')
+            ->all();
+
+        $pendingQuery = $this->borrowings()
+            ->where('status', BorrowingStatus::Pending);
+
+        if ($ignoreBorrowingId !== null) {
+            $pendingQuery->where('id', '<', $ignoreBorrowingId);
+        }
+
+        $pendingMemberIds = $pendingQuery
+            ->orderBy('id')
+            ->pluck('member_id')
+            ->all();
+
+        if ($ignoreBorrowingId !== null) {
+            $confirmQueueCount = count($notifiedIds) + count($pendingMemberIds);
+
+            return $confirmQueueCount < $this->available_copies;
+        }
+
+        $waitingIds = $this->reservations()
+            ->where('status', ReservationStatus::Waiting)
+            ->orderBy('id')
+            ->pluck('member_id')
+            ->all();
+
+        $queue = array_values(array_merge($notifiedIds, $pendingMemberIds, $waitingIds));
+
+        if (count($queue) < $this->available_copies) {
+            return true;
+        }
+
+        if (! $member) {
+            return false;
+        }
+
+        $position = array_search($member->id, $queue, true);
+
+        return $position !== false && $position < $this->available_copies;
     }
 
     /**

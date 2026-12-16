@@ -18,6 +18,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'borrowed_at',
     'due_at',
     'return_requested_at',
+    'return_proof_image',
+    'return_notes',
     'returned_at',
     'status',
     'overdue_days',
@@ -65,6 +67,18 @@ class BorrowReturn extends Model
             'fine_amount' => 'decimal:2',
             'fine_paid_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Get the public URL for the uploaded return proof photo.
+     */
+    public function returnProofUrl(): ?string
+    {
+        if (! $this->return_proof_image) {
+            return null;
+        }
+
+        return '/storage/'.ltrim($this->return_proof_image, '/');
     }
 
     /**

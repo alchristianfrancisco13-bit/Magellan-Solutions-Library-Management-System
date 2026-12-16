@@ -387,3 +387,23 @@ html.dark .text-rose-800,
 html.dark .text-rose-900 {
     color: #fda4af;
 }
+
+html,
+body,
+.sidebar-scroll,
+.overflow-x-auto,
+.overflow-y-auto {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.sidebar-scroll::-webkit-scrollbar,
+.overflow-x-auto::-webkit-scrollbar,
+.overflow-y-auto::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+    background: transparent;
+}

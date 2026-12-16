@@ -10,6 +10,7 @@ use App\Http\Controllers\BorrowingController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\ClientPortalController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\LiveStateController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
@@ -72,6 +73,7 @@ Route::middleware('guest')->group(function (): void {
 
 Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
+    Route::get('/live-state', LiveStateController::class)->name('live-state');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
@@ -104,6 +106,7 @@ Route::middleware('auth')->group(function (): void {
         Route::patch('/borrowings/{borrowing}/renew', [ClientPortalController::class, 'requestRenewal'])->name('borrowings.renew');
         Route::patch('/borrowings/{borrowing}/return', [ClientPortalController::class, 'requestReturn'])->name('borrowings.return');
         Route::get('/fines', [ClientPortalController::class, 'fines'])->name('fines');
+        Route::post('/fines/{borrowing}/pay', [ClientPortalController::class, 'submitFinePayment'])->name('fines.submit');
         Route::get('/faqs', [ClientPortalController::class, 'faqs'])->name('faqs');
     });
 
@@ -132,7 +135,9 @@ Route::middleware('auth')->group(function (): void {
         Route::patch('/borrowings/{borrowing}/approve-renewal', [BorrowingController::class, 'approveRenewal'])->name('borrowings.approve-renewal');
         Route::patch('/borrowings/{borrowing}/reject-renewal', [BorrowingController::class, 'rejectRenewal'])->name('borrowings.reject-renewal');
         Route::patch('/borrowings/{borrowing}/return', [BorrowingController::class, 'returnBook'])->name('borrowings.return');
+        Route::patch('/borrowings/{borrowing}/reject-return', [BorrowingController::class, 'rejectReturn'])->name('borrowings.reject-return');
         Route::patch('/borrowings/{borrowing}/pay-fine', [BorrowingController::class, 'markFinePaid'])->name('borrowings.pay-fine');
+        Route::patch('/borrowings/{borrowing}/reject-fine-payment', [BorrowingController::class, 'rejectFinePayment'])->name('borrowings.reject-fine-payment');
         Route::patch('/borrowings/{borrowing}/unpay-fine', [BorrowingController::class, 'markFineUnpaid'])->name('borrowings.unpay-fine');
 
         Route::resource('categories', CategoryController::class)->only(['index', 'store', 'show', 'update', 'destroy']);

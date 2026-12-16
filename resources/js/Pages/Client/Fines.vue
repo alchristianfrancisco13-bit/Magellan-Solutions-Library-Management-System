@@ -1,6 +1,6 @@
 <script setup>
-import { ref } from 'vue';
-import { Head, Link, router } from '@inertiajs/vue3';
+import { onBeforeUnmount, ref } from 'vue';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
 import { useCurrency } from '../../composables/useCurrency';
@@ -21,6 +21,75 @@ const props = defineProps({
 });
 
 const status = ref(props.filters.status ?? 'all');
+const payingItem = ref(null);
+const receiptPreviewUrl = ref(null);
+const receiptFileInput = ref(null);
+
+const payForm = useForm({
+    payment_method: 'GCash',
+    reference_number: '',
+    payment_receipt_image: null,
+});
+
+const clearReceiptPreview = () => {
+    if (receiptPreviewUrl.value) {
+        URL.revokeObjectURL(receiptPreviewUrl.value);
+        receiptPreviewUrl.value = null;
+    }
+
+    if (receiptFileInput.value) {
+        receiptFileInput.value.value = '';
+    }
+};
+
+const handleReceiptFileChange = (event) => {
+    const file = event.target.files?.[0] ?? null;
+
+    if (receiptPreviewUrl.value) {
+        URL.revokeObjectURL(receiptPreviewUrl.value);
+        receiptPreviewUrl.value = null;
+    }
+
+    payForm.payment_receipt_image = file;
+
+    if (file) {
+        receiptPreviewUrl.value = URL.createObjectURL(file);
+    }
+};
+
+onBeforeUnmount(() => {
+    clearReceiptPreview();
+});
+
+const openPayModal = (item) => {
+    clearReceiptPreview();
+    payForm.reset();
+    payForm.clearErrors();
+    payForm.payment_method = item.fine_payment_method || 'GCash';
+    payForm.reference_number = item.fine_payment_reference || '';
+    payingItem.value = item;
+};
+
+const closePayModal = () => {
+    clearReceiptPreview();
+    payingItem.value = null;
+    payForm.reset();
+    payForm.clearErrors();
+};
+
+const submitFinePayment = () => {
+    if (!payingItem.value) {
+        return;
+    }
+
+    payForm.post(`/client/fines/${payingItem.value.id}/pay`, {
+        forceFormData: true,
+        preserveScroll: true,
+        onSuccess: () => {
+            closePayModal();
+        },
+    });
+};
 
 const setStatusFilter = (value) => {
     status.value = value;
@@ -103,6 +172,13 @@ const { formatCurrency } = useCurrency();
                     v-for="tab in [
                         { label: 'All Fines', value: 'all' },
                         { label: 'Unpaid', value: 'unpaid' },
+                        {
+                            label:
+                                summary.pendingVerificationCount > 0
+                                    ? `Pending Verification (${summary.pendingVerificationCount})`
+                                    : 'Pending Verification',
+                            value: 'pending_verification',
+                        },
                         { label: 'Paid', value: 'paid' },
                         { label: 'Accruing (Overdue)', value: 'accruing' },
                         { label: 'Recorded (Returned)', value: 'recorded' },
@@ -147,6 +223,12 @@ const { formatCurrency } = useCurrency();
                                     <div class="text-xs text-slate-500">
                                         {{ item.book_author }} · {{ item.book_isbn }}
                                     </div>
+                                    <div
+                                        v-if="item.fine_decline_reason && !item.fine_paid"
+                                        class="mt-1.5 text-xs text-rose-800 dark:text-rose-200 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-400/35 rounded px-2.5 py-1 inline-block break-words max-w-xs"
+                                    >
+                                        <span class="font-semibold">Receipt Declined:</span> "{{ item.fine_decline_reason }}"
+                                    </div>
                                 </td>
                                 <td class="px-5 py-3.5 text-slate-600 tabular-nums text-xs">{{ item.due_at }}</td>
                                 <td class="px-5 py-3.5 text-slate-600 tabular-nums text-xs">
@@ -165,6 +247,32 @@ const { formatCurrency } = useCurrency();
                                         <div class="font-mono text-[11px] text-slate-500">
                                             {{ item.fine_receipt_number }}
                                         </div>
+                                        <a
+                                            v-if="item.fine_payment_proof_url"
+                                            :href="item.fine_payment_proof_url"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="inline-block text-[11px] font-semibold text-sky-700 hover:underline"
+                                        >
+                                            Uploaded Receipt
+                                        </a>
+                                    </div>
+                                    <div v-else-if="item.fine_payment_pending" class="space-y-0.5">
+                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-800 text-xs font-medium">
+                                            Pending Verification ({{ item.fine_payment_method }})
+                                        </span>
+                                        <div v-if="item.fine_payment_reference" class="font-mono text-[11px] text-slate-500">
+                                            Ref: {{ item.fine_payment_reference }}
+                                        </div>
+                                        <a
+                                            v-if="item.fine_payment_proof_url"
+                                            :href="item.fine_payment_proof_url"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="inline-block text-[11px] font-semibold text-sky-700 hover:underline"
+                                        >
+                                            View Uploaded Receipt
+                                        </a>
                                     </div>
                                     <span
                                         v-else-if="item.status === 'borrowed' || item.status === 'return_requested'"
@@ -195,6 +303,22 @@ const { formatCurrency } = useCurrency();
                                     >
                                         Receipt PDF
                                     </a>
+                                    <button
+                                        v-else-if="item.status === 'returned' && item.fine_payment_pending"
+                                        type="button"
+                                        class="inline-flex items-center px-3 py-1.5 rounded-md border border-amber-200 bg-amber-50 text-amber-800 text-xs font-semibold hover:bg-amber-100 cursor-pointer transition-colors"
+                                        @click="openPayModal(item)"
+                                    >
+                                        Update Receipt
+                                    </button>
+                                    <button
+                                        v-else-if="item.status === 'returned'"
+                                        type="button"
+                                        class="inline-flex items-center px-3 py-1.5 rounded-md bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 cursor-pointer transition-colors"
+                                        @click="openPayModal(item)"
+                                    >
+                                        Pay &amp; Upload Receipt
+                                    </button>
                                     <Link
                                         v-else-if="item.status === 'borrowed'"
                                         href="/client/borrowings?status=overdue"
@@ -225,6 +349,124 @@ const { formatCurrency } = useCurrency();
             </div>
 
             <Pagination :links="fines.links" />
+        </div>
+
+        <div
+            v-if="payingItem"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4"
+        >
+            <div class="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200/80 bg-slate-50/70 flex items-center justify-between">
+                    <h2 class="text-base font-semibold text-slate-900">Pay Overdue Fine &amp; Upload Receipt</h2>
+                    <button
+                        type="button"
+                        class="text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                        @click="closePayModal"
+                    >
+                        Close
+                    </button>
+                </div>
+
+                <form class="p-6 space-y-4" @submit.prevent="submitFinePayment">
+                    <div class="p-3.5 rounded-lg border border-slate-200 bg-slate-50/60 text-xs space-y-1">
+                        <div class="font-semibold text-sm text-slate-900">{{ payingItem.book_title }}</div>
+                        <div class="text-slate-600">
+                            {{ payingItem.overdue_days }} {{ payingItem.overdue_days === 1 ? 'day' : 'days' }} overdue · Returned {{ payingItem.returned_at }}
+                        </div>
+                        <div class="font-bold text-rose-700 text-sm pt-1">
+                            Amount Due: {{ formatCurrency(payingItem.fine_amount) }}
+                        </div>
+                    </div>
+
+                    <div
+                        v-if="payingItem.fine_decline_reason"
+                        class="rounded-lg border border-rose-200 bg-rose-50/80 dark:bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-800 dark:text-rose-200"
+                    >
+                        <span class="font-semibold">Previous payment receipt declined:</span>
+                        "{{ payingItem.fine_decline_reason }}". Please upload a valid receipt photo.
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">
+                                Payment Method *
+                            </label>
+                            <select
+                                v-model="payForm.payment_method"
+                                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                            >
+                                <option value="GCash">GCash</option>
+                                <option value="Bank Transfer">Bank Transfer</option>
+                                <option value="Cash">Cash</option>
+                                <option value="Card">Card</option>
+                            </select>
+                            <div v-if="payForm.errors.payment_method" class="text-xs text-rose-700 mt-1">
+                                {{ payForm.errors.payment_method }}
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">
+                                Reference # (Optional)
+                            </label>
+                            <input
+                                v-model="payForm.reference_number"
+                                type="text"
+                                placeholder="e.g. GCASH-902184"
+                                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                            />
+                            <div v-if="payForm.errors.reference_number" class="text-xs text-rose-700 mt-1">
+                                {{ payForm.errors.reference_number }}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2">
+                        <label class="block text-xs font-semibold text-slate-700">
+                            Payment Receipt Screenshot / Photo * (JPG, PNG, WEBP up to 4MB)
+                        </label>
+                        <input
+                            ref="receiptFileInput"
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            required
+                            class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border file:border-slate-300 file:text-xs file:font-semibold file:bg-white file:text-slate-700 hover:file:bg-slate-50 cursor-pointer"
+                            @change="handleReceiptFileChange"
+                        />
+                        <div v-if="payForm.errors.payment_receipt_image" class="text-xs text-rose-700">
+                            {{ payForm.errors.payment_receipt_image }}
+                        </div>
+
+                        <div
+                            v-if="receiptPreviewUrl"
+                            class="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2 flex items-center justify-center overflow-hidden"
+                        >
+                            <img
+                                :src="receiptPreviewUrl"
+                                alt="Payment receipt preview"
+                                class="max-h-48 w-auto object-contain rounded"
+                            />
+                        </div>
+                    </div>
+
+                    <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                        <button
+                            type="button"
+                            class="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            @click="closePayModal"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            :disabled="payForm.processing || !payForm.payment_receipt_image"
+                            class="px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+                        >
+                            {{ payForm.processing ? 'Uploading Receipt...' : 'Submit Payment Receipt' }}
+                        </button>
+                    </div>
+                </form>
+            </div>
         </div>
     </AppLayout>
 </template>

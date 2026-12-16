@@ -22,6 +22,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -66,6 +67,9 @@ class ClientPortalController extends Controller
                 'shelf_location' => $book->shelf_location,
                 'total_copies' => $book->total_copies,
                 'available_copies' => $book->available_copies,
+                'unreserved_available_copies' => $book->unreservedAvailableCopies(),
+                'can_borrow' => $book->canBeBorrowedBy($member),
+                'reserved_by_others' => $book->available_copies > 0 && ! $book->canBeBorrowedBy($member),
                 'description' => $book->description,
                 'cover_image_url' => $book->coverImageUrl(),
                 'reviews_count' => $book->reviews_count,
@@ -195,6 +199,9 @@ class ClientPortalController extends Controller
                 'shelf_location' => $book->shelf_location,
                 'total_copies' => $book->total_copies,
                 'available_copies' => $book->available_copies,
+                'unreserved_available_copies' => $book->unreservedAvailableCopies(),
+                'can_borrow' => $book->canBeBorrowedBy($member),
+                'reserved_by_others' => $book->available_copies > 0 && ! $book->canBeBorrowedBy($member),
                 'description' => $book->description,
                 'cover_image_url' => $book->coverImageUrl(),
             ],
@@ -316,6 +323,12 @@ class ClientPortalController extends Controller
                 return;
             }
 
+            if (! $book->canBeBorrowedBy($member)) {
+                $errorMessage = 'This book is already reserved by another client ahead in the queue. You can reserve it to join the waitlist.';
+
+                return;
+            }
+
             $createdBorrowing = Borrowing::create([
                 'book_id' => $book->id,
                 'book_title' => $book->title,
@@ -422,13 +435,17 @@ class ClientPortalController extends Controller
                 'borrowed_at' => $borrowing->borrowed_at->toDateString(),
                 'due_at' => $borrowing->due_at->toDateString(),
                 'return_requested_at' => $borrowing->return_requested_at?->toDateString(),
+                'return_proof_url' => $borrowing->returnProofUrl(),
+                'return_notes' => $borrowing->return_notes,
                 'returned_at' => $borrowing->returned_at?->toDateString(),
                 'status' => $borrowing->status->value,
                 'is_overdue' => $borrowing->isOverdue(),
                 'notes' => $borrowing->notes,
+                'decline_reason' => $borrowing->decline_reason,
                 'renewal_status' => $borrowing->renewal_status ?? 'none',
                 'renewal_requested_due_at' => $borrowing->renewal_requested_due_at?->toDateString(),
                 'renewal_reason' => $borrowing->renewal_reason,
+                'renewal_decline_reason' => $borrowing->renewal_decline_reason,
                 'renewal_count' => $borrowing->renewal_count ?? 0,
                 'max_renewals' => (int) LibrarySetting::current()['max_renewals'],
                 'can_renew' => $borrowing->canRequestRenewal(),
@@ -549,6 +566,7 @@ class ClientPortalController extends Controller
                 'renewal_status' => 'requested',
                 'renewal_requested_due_at' => $requestedDue->toDateString(),
                 'renewal_reason' => $reason !== '' ? $reason : null,
+                'renewal_decline_reason' => null,
             ]);
 
             $updatedBorrowing = $locked;
@@ -652,6 +670,10 @@ class ClientPortalController extends Controller
             ->when($status === 'unpaid', function ($query): void {
                 $query->whereNull('fine_paid_at');
             })
+            ->when($status === 'pending_verification', function ($query): void {
+                $query->whereNull('fine_paid_at')
+                    ->whereNotNull('fine_payment_submitted_at');
+            })
             ->when($status === 'paid', function ($query): void {
                 $query->whereNotNull('fine_paid_at');
             })
@@ -663,11 +685,12 @@ class ClientPortalController extends Controller
                 $fineAmount = $isActive
                     ? $borrowing->calculateFine()
                     : (float) $borrowing->fine_amount;
+                $dailyRate = (float) LibrarySetting::current()['daily_fine_rate'];
 
                 $overdueDays = $isActive
                     ? $borrowing->overdueDays()
-                    : (Borrowing::DAILY_FINE_RATE > 0
-                        ? (int) round($fineAmount / Borrowing::DAILY_FINE_RATE)
+                    : ($dailyRate > 0
+                        ? (int) round($fineAmount / $dailyRate)
                         : 0);
 
                 return [
@@ -688,9 +711,19 @@ class ClientPortalController extends Controller
                     'fine_paid' => $borrowing->isFinePaid(),
                     'fine_paid_at' => $borrowing->fine_paid_at?->format('Y-m-d h:i A'),
                     'fine_payment_method' => $borrowing->fine_payment_method,
+                    'fine_payment_proof_url' => $borrowing->finePaymentProofUrl(),
+                    'fine_payment_reference' => $borrowing->fine_payment_reference,
+                    'fine_payment_submitted_at' => $borrowing->fine_payment_submitted_at?->format('Y-m-d h:i A'),
+                    'fine_payment_pending' => $borrowing->isFinePaymentPending(),
+                    'fine_decline_reason' => $borrowing->fine_decline_reason,
                     'fine_receipt_number' => $borrowing->fine_receipt_number,
                 ];
             });
+
+        $pendingVerificationCount = $recordedCollection
+            ->whereNull('fine_paid_at')
+            ->whereNotNull('fine_payment_submitted_at')
+            ->count();
 
         return Inertia::render('Client/Fines', [
             'fines' => $fines,
@@ -701,13 +734,99 @@ class ClientPortalController extends Controller
                 'recordedTotal' => $recordedTotal,
                 'unpaidTotal' => round($accruingTotal + $unpaidRecordedTotal, 2),
                 'paidTotal' => $paidTotal,
+                'pendingVerificationCount' => $pendingVerificationCount,
                 'totalFines' => round($accruingTotal + $recordedTotal, 2),
-                'dailyFineRate' => Borrowing::DAILY_FINE_RATE,
+                'dailyFineRate' => (float) LibrarySetting::current()['daily_fine_rate'],
             ],
             'filters' => [
                 'status' => $status,
             ],
         ]);
+    }
+
+    /**
+     * Upload a fine payment proof/receipt for administrator verification.
+     */
+    public function submitFinePayment(Request $request, Borrowing $borrowing): RedirectResponse
+    {
+        $user = $request->user();
+        /** @var Member|null $member */
+        $member = $user?->member;
+
+        if (! $member || $borrowing->member_id !== $member->id) {
+            abort(403, 'You are not authorized to pay this fine.');
+        }
+
+        if ($borrowing->status !== BorrowingStatus::Returned || (float) $borrowing->fine_amount <= 0) {
+            return back()->with('error', 'Only finalized returned borrowings with an unpaid fine can submit payment receipts.');
+        }
+
+        if ($borrowing->isFinePaid()) {
+            return back()->with('error', 'This overdue fine has already been settled.');
+        }
+
+        $validated = $request->validate([
+            'payment_method' => ['required', 'string', 'in:Cash,GCash,Card,Bank Transfer'],
+            'reference_number' => ['nullable', 'string', 'max:128'],
+            'payment_receipt_image' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+        ]);
+
+        $proofPath = $request->file('payment_receipt_image')->store('receipts', 'public');
+        $reference = trim((string) ($validated['reference_number'] ?? ''));
+
+        DB::transaction(function () use ($borrowing, $validated, $proofPath, $reference): void {
+            $locked = Borrowing::lockForUpdate()->findOrFail($borrowing->id);
+            $oldProof = $locked->fine_payment_proof_image;
+
+            $locked->update([
+                'fine_payment_method' => $validated['payment_method'],
+                'fine_payment_reference' => $reference !== '' ? $reference : null,
+                'fine_payment_proof_image' => $proofPath,
+                'fine_payment_submitted_at' => now(),
+                'fine_decline_reason' => null,
+            ]);
+
+            if ($oldProof && $oldProof !== $proofPath) {
+                Storage::disk('public')->delete($oldProof);
+            }
+        });
+
+        $borrowing->load('book:id,title');
+        $bookTitle = $borrowing->book?->title ?? $borrowing->book_title ?? 'Book';
+        $amountText = LibrarySetting::formatMoney((float) $borrowing->fine_amount);
+
+        if ($user) {
+            $user->notify(new LibraryActivityNotification(
+                type: 'fine_payment_submitted',
+                title: 'Fine Payment Receipt Submitted',
+                message: sprintf(
+                    'Your %s payment receipt (%s) for "%s" has been submitted and is pending administrator verification.',
+                    $validated['payment_method'],
+                    $amountText,
+                    $bookTitle,
+                ),
+                actionUrl: '/client/fines?status=pending_verification',
+                borrowingId: $borrowing->id,
+            ));
+        }
+
+        $admins = User::where('role', UserRole::Admin)->get();
+        Notification::send($admins, new LibraryActivityNotification(
+            type: 'fine_payment_submitted',
+            title: 'Fine Receipt Pending Verification',
+            message: sprintf(
+                '%s (%s) uploaded a %s payment receipt (%s) for "%s".',
+                $member->name,
+                $member->member_code,
+                $validated['payment_method'],
+                $amountText,
+                $bookTitle,
+            ),
+            actionUrl: '/fines?status=pending_verification',
+            borrowingId: $borrowing->id,
+        ));
+
+        return back()->with('success', 'Payment receipt uploaded. Administrator will verify and issue your official PDF receipt.');
     }
 
     /**
@@ -757,6 +876,9 @@ class ClientPortalController extends Controller
                     'shelf_location' => $book->shelf_location,
                     'available_copies' => $book->available_copies,
                     'total_copies' => $book->total_copies,
+                    'unreserved_available_copies' => $book->unreservedAvailableCopies(),
+                    'can_borrow' => $book->canBeBorrowedBy($member),
+                    'reserved_by_others' => $book->available_copies > 0 && ! $book->canBeBorrowedBy($member),
                     'cover_image_url' => $book->coverImageUrl(),
                     'average_rating' => $reviewsAvg !== null ? round((float) $reviewsAvg, 1) : null,
                     'reviews_count' => $reviewsCount,
@@ -874,8 +996,8 @@ class ClientPortalController extends Controller
             return back()->with('error', 'Your membership is currently suspended. Please contact an administrator.');
         }
 
-        if ($book->available_copies > 0) {
-            return back()->with('error', 'Copies of this book are available now — you can submit a borrow request directly.');
+        if ($book->canBeBorrowedBy($member)) {
+            return back()->with('error', 'A copy of this book is available for you now — please click Borrow Book directly.');
         }
 
         $hasActiveLoan = Borrowing::query()
@@ -934,7 +1056,7 @@ class ClientPortalController extends Controller
     /**
      * Cancel a pending or notified waitlist reservation.
      */
-    public function cancelReservation(Request $request, BookReservation $reservation): RedirectResponse
+    public function cancelReservation(Request $request, BookReservation $reservation, DueDateReminderService $reminderService): RedirectResponse
     {
         $member = $request->user()?->member;
 
@@ -950,6 +1072,11 @@ class ClientPortalController extends Controller
             'status' => ReservationStatus::Cancelled,
             'cancelled_at' => now(),
         ]);
+
+        $book = Book::find($reservation->book_id);
+        if ($book) {
+            $reminderService->notifyNextWaitlistedMember($book);
+        }
 
         return back()->with('success', 'Reservation cancelled.');
     }
@@ -1022,7 +1149,7 @@ class ClientPortalController extends Controller
     /**
      * Cancel a pending client borrow request before administrator approval.
      */
-    public function cancelBorrow(Request $request, Borrowing $borrowing): RedirectResponse
+    public function cancelBorrow(Request $request, Borrowing $borrowing, DueDateReminderService $reminderService): RedirectResponse
     {
         $user = $request->user();
         /** @var Member|null $member */
@@ -1040,6 +1167,11 @@ class ClientPortalController extends Controller
             'status' => BorrowingStatus::Cancelled,
         ]);
 
+        $book = Book::find($borrowing->book_id);
+        if ($book) {
+            $reminderService->notifyNextWaitlistedMember($book);
+        }
+
         return back()->with('success', 'Pending borrow request cancelled.');
     }
 
@@ -1056,11 +1188,31 @@ class ClientPortalController extends Controller
             abort(403, 'You are not authorized to return this borrowing.');
         }
 
+        if ($borrowing->status === BorrowingStatus::Returned) {
+            return back()->with('error', 'This book has already been returned and confirmed.');
+        }
+
+        if ($borrowing->status === BorrowingStatus::ReturnRequested) {
+            return back()->with('error', 'Return has already been submitted and is waiting for administrator confirmation.');
+        }
+
+        if ($borrowing->status !== BorrowingStatus::Borrowed) {
+            return back()->with('error', 'Only confirmed active loans can be returned.');
+        }
+
+        $validated = $request->validate([
+            'return_proof_image' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+            'return_notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $proofPath = $request->file('return_proof_image')->store('returns', 'public');
+        $returnNotes = trim((string) ($validated['return_notes'] ?? ''));
+
         $errorMessage = null;
         /** @var Borrowing|null $updatedBorrowing */
         $updatedBorrowing = null;
 
-        DB::transaction(function () use ($borrowing, $user, $member, &$errorMessage, &$updatedBorrowing): void {
+        DB::transaction(function () use ($borrowing, $user, $member, $proofPath, $returnNotes, &$errorMessage, &$updatedBorrowing): void {
             $locked = Borrowing::with('book:id,title')->lockForUpdate()->findOrFail($borrowing->id);
 
             if ($locked->status === BorrowingStatus::Returned) {
@@ -1082,11 +1234,19 @@ class ClientPortalController extends Controller
             }
 
             $returnRequestedDate = now()->startOfDay();
+            $oldProof = $locked->return_proof_image;
 
             $locked->update([
                 'status' => BorrowingStatus::ReturnRequested,
                 'return_requested_at' => $returnRequestedDate->toDateString(),
+                'return_proof_image' => $proofPath,
+                'return_notes' => $returnNotes !== '' ? $returnNotes : null,
+                'decline_reason' => null,
             ]);
+
+            if ($oldProof && $oldProof !== $proofPath) {
+                Storage::disk('public')->delete($oldProof);
+            }
 
             BorrowReturn::updateOrCreate(
                 ['borrowing_id' => $locked->id],
@@ -1100,6 +1260,8 @@ class ClientPortalController extends Controller
                     'borrowed_at' => $locked->borrowed_at->toDateString(),
                     'due_at' => $locked->due_at->toDateString(),
                     'return_requested_at' => $returnRequestedDate->toDateString(),
+                    'return_proof_image' => $proofPath,
+                    'return_notes' => $returnNotes !== '' ? $returnNotes : null,
                     'returned_at' => null,
                     'status' => BorrowingStatus::ReturnRequested,
                     'overdue_days' => $locked->overdueDays($returnRequestedDate),
@@ -1112,6 +1274,8 @@ class ClientPortalController extends Controller
         });
 
         if ($errorMessage !== null) {
+            Storage::disk('public')->delete($proofPath);
+
             return back()->with('error', $errorMessage);
         }
 
@@ -1122,7 +1286,7 @@ class ClientPortalController extends Controller
                 type: 'return_requested',
                 title: 'Return Submitted',
                 message: sprintf(
-                    'Your return request for "%s" has been submitted. Awaiting administrator confirmation.',
+                    'Your return request and proof photo for "%s" have been submitted. Awaiting administrator confirmation.',
                     $bookTitle,
                 ),
                 actionUrl: '/client/borrowings?status=return_requested',
@@ -1132,19 +1296,16 @@ class ClientPortalController extends Controller
             $admins = User::where('role', UserRole::Admin)->get();
             Notification::send($admins, new LibraryActivityNotification(
                 type: 'return_requested',
-                title: 'Return Pending Confirmation',
-                message: sprintf(
-                    '%s (%s) returned "%s". Please confirm receipt.',
-                    $member->name,
-                    $member->member_code,
-                    $bookTitle,
-                ),
+                title: 'Return Proof Submitted',
+                message: $returnNotes !== ''
+                    ? sprintf('%s (%s) uploaded return proof for "%s". Note: "%s"', $member->name, $member->member_code, $bookTitle, $returnNotes)
+                    : sprintf('%s (%s) uploaded return proof for "%s". Please review before confirming.', $member->name, $member->member_code, $bookTitle),
                 actionUrl: '/borrowings?status=return_requested',
                 borrowingId: $updatedBorrowing->id,
             ));
         }
 
-        return back()->with('success', 'Return submitted. Waiting for administrator confirmation.');
+        return back()->with('success', 'Return submitted with proof image. Waiting for administrator confirmation.');
     }
 
     /**

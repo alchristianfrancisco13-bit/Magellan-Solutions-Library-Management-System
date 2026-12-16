@@ -19,6 +19,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'borrowed_at',
     'due_at',
     'return_requested_at',
+    'return_proof_image',
+    'return_notes',
     'returned_at',
     'status',
     'renewal_status',
@@ -30,9 +32,15 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'fine_amount',
     'fine_paid_at',
     'fine_payment_method',
+    'fine_payment_proof_image',
+    'fine_payment_reference',
+    'fine_payment_submitted_at',
+    'fine_decline_reason',
     'fine_receipt_number',
     'fine_recorded_by_user_id',
     'notes',
+    'decline_reason',
+    'renewal_decline_reason',
 ])]
 class Borrowing extends Model
 {
@@ -84,9 +92,42 @@ class Borrowing extends Model
             'due_reminder_sent_at' => 'datetime',
             'overdue_reminder_sent_at' => 'datetime',
             'fine_paid_at' => 'datetime',
+            'fine_payment_submitted_at' => 'datetime',
             'status' => BorrowingStatus::class,
             'fine_amount' => 'decimal:2',
         ];
+    }
+
+    /**
+     * Get the public URL for the uploaded return proof photo.
+     */
+    public function returnProofUrl(): ?string
+    {
+        if (! $this->return_proof_image) {
+            return null;
+        }
+
+        return '/storage/'.ltrim($this->return_proof_image, '/');
+    }
+
+    /**
+     * Get the public URL for the uploaded fine payment receipt image.
+     */
+    public function finePaymentProofUrl(): ?string
+    {
+        if (! $this->fine_payment_proof_image) {
+            return null;
+        }
+
+        return '/storage/'.ltrim($this->fine_payment_proof_image, '/');
+    }
+
+    /**
+     * Determine whether the client has submitted payment proof awaiting admin verification.
+     */
+    public function isFinePaymentPending(): bool
+    {
+        return ! $this->isFinePaid() && $this->fine_payment_submitted_at !== null;
     }
 
     /**

@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue';
+import { onBeforeUnmount, ref } from 'vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
@@ -24,7 +24,12 @@ const status = ref(props.filters.status ?? 'all');
 const selectedBorrowing = ref(null);
 const cancellingBorrowing = ref(null);
 const renewingBorrowing = ref(null);
-const returnForm = useForm({});
+const proofPreviewUrl = ref(null);
+const proofFileInput = ref(null);
+const returnForm = useForm({
+    return_proof_image: null,
+    return_notes: '',
+});
 const cancelForm = useForm({});
 const renewForm = useForm({
     due_at: '',
@@ -68,12 +73,48 @@ const setStatusFilter = (value) => {
     );
 };
 
+const clearProofPreview = () => {
+    if (proofPreviewUrl.value) {
+        URL.revokeObjectURL(proofPreviewUrl.value);
+        proofPreviewUrl.value = null;
+    }
+
+    if (proofFileInput.value) {
+        proofFileInput.value.value = '';
+    }
+};
+
+const handleProofFileChange = (event) => {
+    const file = event.target.files?.[0] ?? null;
+
+    if (proofPreviewUrl.value) {
+        URL.revokeObjectURL(proofPreviewUrl.value);
+        proofPreviewUrl.value = null;
+    }
+
+    returnForm.return_proof_image = file;
+
+    if (file) {
+        proofPreviewUrl.value = URL.createObjectURL(file);
+    }
+};
+
+onBeforeUnmount(() => {
+    clearProofPreview();
+});
+
 const openReturnConfirmation = (borrowing) => {
+    clearProofPreview();
+    returnForm.reset();
+    returnForm.clearErrors();
     selectedBorrowing.value = borrowing;
 };
 
 const closeReturnConfirmation = () => {
+    clearProofPreview();
     selectedBorrowing.value = null;
+    returnForm.reset();
+    returnForm.clearErrors();
 };
 
 const confirmReturnRequest = () => {
@@ -81,12 +122,18 @@ const confirmReturnRequest = () => {
         return;
     }
 
-    returnForm.patch(`/client/borrowings/${selectedBorrowing.value.id}/return`, {
-        preserveScroll: true,
-        onSuccess: () => {
-            closeReturnConfirmation();
-        },
-    });
+    returnForm
+        .transform((data) => ({
+            ...data,
+            _method: 'patch',
+        }))
+        .post(`/client/borrowings/${selectedBorrowing.value.id}/return`, {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => {
+                closeReturnConfirmation();
+            },
+        });
 };
 
 const openCancelConfirmation = (borrowing) => {
@@ -204,6 +251,15 @@ const { formatCurrency } = useCurrency();
                                     >
                                         Message: "{{ item.notes }}"
                                     </div>
+                                    <div
+                                        v-if="item.decline_reason"
+                                        class="mt-1.5 text-xs text-rose-800 dark:text-rose-200 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-400/35 rounded px-2.5 py-1 inline-block break-words max-w-xs sm:max-w-sm"
+                                    >
+                                        <span class="font-semibold">
+                                            {{ item.status === 'rejected' ? 'Declined Reason:' : 'Return Proof Declined:' }}
+                                        </span>
+                                        "{{ item.decline_reason }}"
+                                    </div>
                                 </td>
                                 <td class="px-5 py-3.5 font-mono text-xs text-slate-600">{{ item.shelf_location || '—' }}</td>
                                 <td class="px-5 py-3.5 text-slate-600 tabular-nums text-xs">{{ item.borrowed_at }}</td>
@@ -215,8 +271,11 @@ const { formatCurrency } = useCurrency();
                                     <div v-else-if="item.renewal_status === 'approved'" class="text-[11px] text-emerald-700 mt-0.5">
                                         Renewed ({{ item.renewal_count }}/{{ item.max_renewals }})
                                     </div>
-                                    <div v-else-if="item.renewal_status === 'rejected'" class="text-[11px] text-rose-700 mt-0.5">
-                                        Renewal declined
+                                    <div v-else-if="item.renewal_status === 'rejected'" class="text-[11px] text-rose-700 mt-0.5 space-y-0.5">
+                                        <div class="font-medium">Renewal declined</div>
+                                        <div v-if="item.renewal_decline_reason" class="text-rose-700/90 break-words max-w-[180px]">
+                                            Reason: "{{ item.renewal_decline_reason }}"
+                                        </div>
                                     </div>
                                 </td>
                                 <td class="px-5 py-3.5">
@@ -319,12 +378,23 @@ const { formatCurrency } = useCurrency();
                                             Cancel
                                         </button>
                                     </div>
-                                    <span
+                                    <div
                                         v-else-if="item.status === 'return_requested'"
-                                        class="text-xs text-amber-700 font-medium"
+                                        class="inline-flex flex-col items-end gap-1"
                                     >
-                                        Requested {{ item.return_requested_at }}
-                                    </span>
+                                        <span class="text-xs text-amber-700 font-medium">
+                                            Requested {{ item.return_requested_at }}
+                                        </span>
+                                        <a
+                                            v-if="item.return_proof_url"
+                                            :href="item.return_proof_url"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="text-[11px] font-semibold text-sky-700 hover:underline"
+                                        >
+                                            View Proof Photo
+                                        </a>
+                                    </div>
                                     <span
                                         v-else-if="item.status === 'cancelled'"
                                         class="text-xs text-slate-500 font-medium"
@@ -337,7 +407,18 @@ const { formatCurrency } = useCurrency();
                                     >
                                         Declined
                                     </span>
-                                    <span v-else class="text-xs text-slate-400">Confirmed</span>
+                                    <div v-else class="inline-flex flex-col items-end gap-1">
+                                        <span class="text-xs text-slate-400">Confirmed</span>
+                                        <a
+                                            v-if="item.return_proof_url"
+                                            :href="item.return_proof_url"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="text-[11px] font-semibold text-sky-700 hover:underline"
+                                        >
+                                            View Proof
+                                        </a>
+                                    </div>
                                 </td>
                             </tr>
                             <tr v-if="borrowings.data.length === 0">
@@ -446,9 +527,60 @@ const { formatCurrency } = useCurrency();
                         </div>
                     </div>
 
+                    <div
+                        v-if="selectedBorrowing.decline_reason"
+                        class="rounded-lg border border-rose-200 bg-rose-50/80 dark:bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-800 dark:text-rose-200"
+                    >
+                        <span class="font-semibold">Previous return proof declined:</span>
+                        "{{ selectedBorrowing.decline_reason }}". Please upload a clearer photo below.
+                    </div>
+
                     <p class="text-xs text-slate-500">
-                        Submitting this return will notify the library administrator to verify and confirm receipt of the book.
+                        Upload a clear photo showing the returned book as proof before the administrator confirms receipt.
                     </p>
+
+                    <div class="space-y-2">
+                        <label class="block text-xs font-semibold text-slate-700">
+                            Proof of Return Photo * (JPG, PNG, WEBP up to 4MB)
+                        </label>
+                        <input
+                            ref="proofFileInput"
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            required
+                            class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border file:border-slate-300 file:text-xs file:font-semibold file:bg-white file:text-slate-700 hover:file:bg-slate-50 cursor-pointer"
+                            @change="handleProofFileChange"
+                        />
+                        <div v-if="returnForm.errors.return_proof_image" class="text-xs text-rose-700">
+                            {{ returnForm.errors.return_proof_image }}
+                        </div>
+
+                        <div
+                            v-if="proofPreviewUrl"
+                            class="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2 flex items-center justify-center overflow-hidden"
+                        >
+                            <img
+                                :src="proofPreviewUrl"
+                                alt="Return proof preview"
+                                class="max-h-48 w-auto object-contain rounded"
+                            />
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">
+                            Return Note / Book Condition (Optional)
+                        </label>
+                        <textarea
+                            v-model="returnForm.return_notes"
+                            rows="2"
+                            placeholder="e.g. Placed in the front return box, cover intact."
+                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                        />
+                        <div v-if="returnForm.errors.return_notes" class="text-xs text-rose-700 mt-1">
+                            {{ returnForm.errors.return_notes }}
+                        </div>
+                    </div>
 
                     <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
                         <button
@@ -460,11 +592,11 @@ const { formatCurrency } = useCurrency();
                         </button>
                         <button
                             type="button"
-                            :disabled="returnForm.processing"
+                            :disabled="returnForm.processing || !returnForm.return_proof_image"
                             class="px-4 py-2 rounded-lg bg-[#0B1324] text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                             @click="confirmReturnRequest"
                         >
-                            Confirm Return
+                            {{ returnForm.processing ? 'Uploading Proof...' : 'Submit Return & Proof' }}
                         </button>
                     </div>
                 </div>

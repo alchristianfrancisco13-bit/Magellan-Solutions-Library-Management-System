@@ -142,6 +142,8 @@ class BookController extends Controller
                 'borrowed_at' => $borrowing->borrowed_at->toDateString(),
                 'due_at' => $borrowing->due_at->toDateString(),
                 'return_requested_at' => $borrowing->return_requested_at?->toDateString(),
+                'return_proof_url' => $borrowing->returnProofUrl(),
+                'return_notes' => $borrowing->return_notes,
                 'returned_at' => $borrowing->returned_at?->toDateString(),
                 'status' => $borrowing->status->value,
                 'is_overdue' => $borrowing->isOverdue(),
