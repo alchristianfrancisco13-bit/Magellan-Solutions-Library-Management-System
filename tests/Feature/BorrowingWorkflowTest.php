@@ -33,7 +33,7 @@ class BorrowingWorkflowTest extends TestCase
             'book_id' => $book->id,
             'member_id' => $member->id,
             'borrowed_at' => now()->toDateString(),
-            'due_at' => now()->addDays(14)->toDateString(),
+            'due_at' => now()->addDays(3)->toDateString(),
             'notes' => 'Standard checkout',
         ]);
 
@@ -161,15 +161,23 @@ class BorrowingWorkflowTest extends TestCase
             'book_id' => $unavailableBook->id,
             'member_id' => $activeMember->id,
             'borrowed_at' => now()->toDateString(),
-            'due_at' => now()->addDays(7)->toDateString(),
+            'due_at' => now()->addDays(3)->toDateString(),
         ]);
         $unavailableResponse->assertSessionHasErrors('book_id');
+
+        $exceedsLimitResponse = $this->post('/borrowings', [
+            'book_id' => $availableBook->id,
+            'member_id' => $activeMember->id,
+            'borrowed_at' => now()->toDateString(),
+            'due_at' => now()->addDays(4)->toDateString(),
+        ]);
+        $exceedsLimitResponse->assertSessionHasErrors('due_at');
 
         $suspendedResponse = $this->post('/borrowings', [
             'book_id' => $availableBook->id,
             'member_id' => $suspendedMember->id,
             'borrowed_at' => now()->toDateString(),
-            'due_at' => now()->addDays(7)->toDateString(),
+            'due_at' => now()->addDays(3)->toDateString(),
         ]);
         $suspendedResponse->assertSessionHasErrors('member_id');
 

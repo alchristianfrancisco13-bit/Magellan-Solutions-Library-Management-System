@@ -18,7 +18,7 @@ const form = useForm({
     currency_symbol: props.settings.currency_symbol ?? '₱',
     daily_fine_rate: props.settings.daily_fine_rate ?? 1,
     max_active_borrowings: props.settings.max_active_borrowings ?? 3,
-    default_loan_days: props.settings.default_loan_days ?? 14,
+    default_loan_days: props.settings.default_loan_days ?? 3,
     max_renewals: props.settings.max_renewals ?? 2,
     default_renewal_days: props.settings.default_renewal_days ?? 7,
 });
@@ -88,13 +88,13 @@ const submit = () => {
 
                     <div>
                         <label class="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1">
-                            Default Loan Days *
+                            Default Loan Days * (Max 3)
                         </label>
                         <input
                             v-model.number="form.default_loan_days"
                             type="number"
                             min="1"
-                            max="90"
+                            max="3"
                             required
                             class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                         />

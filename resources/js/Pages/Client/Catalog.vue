@@ -1,10 +1,11 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import DateCalendar from '../../Components/DateCalendar.vue';
 import Pagination from '../../Components/Pagination.vue';
 import { useCurrency } from '../../composables/useCurrency';
+import { addDaysIso, todayIso } from '../../utils/date';
 import magellanIcon from '../../../images/magellan-icon.png';
 
 const props = defineProps({
@@ -46,6 +47,10 @@ const props = defineProps({
         type: Number,
         required: true,
     },
+    defaultLoanDays: {
+        type: Number,
+        default: 14,
+    },
     filters: {
         type: Object,
         required: true,
@@ -56,14 +61,19 @@ const search = ref(props.filters.search ?? '');
 const categoryId = ref(props.filters.category_id ?? '');
 const availability = ref(props.filters.availability ?? 'all');
 
-const today = new Date().toISOString().slice(0, 10);
-const defaultDueDate = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+const MAX_BORROW_DAYS = 3;
+const page = usePage();
+const effectiveDailyFineRate = computed(() => Number(page.props.librarySettings?.daily_fine_rate ?? props.dailyFineRate ?? 1));
+const effectiveLoanDays = computed(() => Math.min(MAX_BORROW_DAYS, Math.max(1, Number(page.props.librarySettings?.default_loan_days ?? props.defaultLoanDays ?? MAX_BORROW_DAYS))));
+
+const today = todayIso();
+const computeDefaultDueDate = () => addDaysIso(today, effectiveLoanDays.value);
 
 const selectedBook = ref(null);
 const borrowForm = useForm({
     book_id: '',
     borrowed_at: today,
-    due_at: defaultDueDate,
+    due_at: computeDefaultDueDate(),
     notes: '',
 });
 
@@ -116,7 +126,7 @@ const openBorrowConfirmation = (book) => {
     borrowForm.clearErrors();
     borrowForm.book_id = book.id;
     borrowForm.borrowed_at = today;
-    borrowForm.due_at = defaultDueDate;
+    borrowForm.due_at = computeDefaultDueDate();
     borrowForm.notes = '';
 };
 
@@ -491,6 +501,7 @@ const { formatCurrency } = useCurrency();
                             v-model:borrowed-at="borrowForm.borrowed_at"
                             v-model:due-at="borrowForm.due_at"
                             :min-date="today"
+                            :max-days="MAX_BORROW_DAYS"
                         />
                         <div v-if="borrowForm.errors.borrowed_at" class="text-xs text-rose-700 mt-1">
                             {{ borrowForm.errors.borrowed_at }}
@@ -508,12 +519,12 @@ const { formatCurrency } = useCurrency();
                         <div class="px-3.5 py-2.5 flex items-center justify-between">
                             <span class="text-slate-500">Return / Due Date</span>
                             <span class="font-semibold text-slate-900 tabular-nums">
-                                {{ borrowForm.due_at }} ({{ selectedDays }} {{ selectedDays === 1 ? 'day' : 'days' }})
+                                {{ borrowForm.due_at }} ({{ selectedDays }} {{ selectedDays === 1 ? 'day' : 'days' }} · Max {{ MAX_BORROW_DAYS }} days)
                             </span>
                         </div>
                         <div class="px-3.5 py-2.5 flex items-center justify-between">
                             <span class="text-slate-500">Overdue Penalty Rate</span>
-                            <span class="font-semibold text-amber-700 tabular-nums">{{ formatCurrency(dailyFineRate) }} / day</span>
+                            <span class="font-semibold text-amber-700 tabular-nums">{{ formatCurrency(effectiveDailyFineRate) }} / day</span>
                         </div>
                     </div>
 

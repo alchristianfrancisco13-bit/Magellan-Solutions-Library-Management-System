@@ -105,6 +105,8 @@ class ClientPortalController extends Controller
                 ->all()
             : [];
 
+        $settings = LibrarySetting::current();
+
         return Inertia::render('Client/Catalog', [
             'books' => $books,
             'categories' => $categories,
@@ -113,7 +115,8 @@ class ClientPortalController extends Controller
             'wishlistBookIds' => $wishlistBookIds,
             'reservedBookIds' => $reservedBookIds,
             'borrowEligibility' => $this->buildBorrowEligibility($member),
-            'dailyFineRate' => Borrowing::DAILY_FINE_RATE,
+            'dailyFineRate' => (float) $settings['daily_fine_rate'],
+            'defaultLoanDays' => (int) $settings['default_loan_days'],
             'filters' => [
                 'search' => $search,
                 'category_id' => $categoryId ? (string) $categoryId : '',
@@ -187,6 +190,8 @@ class ClientPortalController extends Controller
             ? $book->reviews()->where('member_id', $member->id)->first()
             : null;
 
+        $settings = LibrarySetting::current();
+
         return Inertia::render('Client/BookShow', [
             'book' => [
                 'id' => $book->id,
@@ -227,7 +232,8 @@ class ClientPortalController extends Controller
                 'count' => $reviews->count(),
             ],
             'borrowEligibility' => $this->buildBorrowEligibility($member),
-            'dailyFineRate' => Borrowing::DAILY_FINE_RATE,
+            'dailyFineRate' => (float) $settings['daily_fine_rate'],
+            'defaultLoanDays' => (int) $settings['default_loan_days'],
         ]);
     }
 
@@ -236,15 +242,31 @@ class ClientPortalController extends Controller
      */
     public function borrow(Request $request): RedirectResponse
     {
+        $borrowedAtInput = (string) ($request->input('borrowed_at') ?: now()->toDateString());
+
         $validated = $request->validate([
             'book_id' => ['required', 'integer', 'exists:books,id'],
             'borrowed_at' => ['nullable', 'date', 'after_or_equal:today'],
-            'due_at' => ['nullable', 'date', 'after_or_equal:borrowed_at'],
+            'due_at' => [
+                'bail',
+                'nullable',
+                'date',
+                'after_or_equal:'.($request->filled('borrowed_at') ? 'borrowed_at' : 'today'),
+                function (string $attribute, mixed $value, \Closure $fail) use ($borrowedAtInput): void {
+                    if ($value === null || $value === '' || strtotime($borrowedAtInput) === false || strtotime((string) $value) === false) {
+                        return;
+                    }
+
+                    if (Borrowing::exceedsMaxBorrowDays($borrowedAtInput, (string) $value)) {
+                        $fail(sprintf('Borrowing is limited to a maximum of %d days from the borrow date.', Borrowing::MAX_BORROW_DAYS));
+                    }
+                },
+            ],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
         $settings = LibrarySetting::current();
-        $defaultLoanDays = (int) $settings['default_loan_days'];
+        $defaultLoanDays = min(Borrowing::MAX_BORROW_DAYS, max(1, (int) $settings['default_loan_days']));
         $maxActiveLoans = (int) $settings['max_active_borrowings'];
 
         $borrowedAt = $validated['borrowed_at'] ?? now()->toDateString();
@@ -1142,6 +1164,7 @@ class ClientPortalController extends Controller
 
         return Inertia::render('Client/Faqs', [
             'dailyFineRate' => (float) $settings['daily_fine_rate'],
+            'defaultLoanDays' => (int) $settings['default_loan_days'],
             'maxActiveBorrowings' => (int) $settings['max_active_borrowings'],
         ]);
     }

@@ -115,6 +115,9 @@ Route::middleware('auth')->group(function (): void {
         Route::post('/books/import', [BookController::class, 'importCsv'])->name('books.import');
         Route::resource('books', BookController::class)->only(['index', 'create', 'store', 'show', 'update', 'destroy']);
         Route::get('/borrowers', [MemberController::class, 'borrowers'])->name('members.borrowers');
+        Route::patch('/members/{member}/deactivate', [MemberController::class, 'deactivate'])->name('members.deactivate');
+        Route::patch('/members/{member}/activate', [MemberController::class, 'activate'])->name('members.activate');
+        Route::patch('/members/{member}/password', [MemberController::class, 'updatePassword'])->name('members.password.update');
         Route::resource('members', MemberController::class)->only(['index', 'store', 'show', 'update', 'destroy']);
 
         Route::get('/borrowings', [BorrowingController::class, 'index'])->name('borrowings.index');

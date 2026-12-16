@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref } from 'vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
+import TableActionButtons from '../../Components/TableActionButtons.vue';
 
 const props = defineProps({
     books: {
@@ -339,27 +340,15 @@ const deleteBook = (book) => {
                                         {{ book.available_copies }} / {{ book.total_copies }} available
                                     </span>
                                 </td>
-                                <td class="px-4 py-3 text-right whitespace-nowrap space-x-3">
-                                    <Link
-                                        :href="`/books/${book.id}`"
-                                        class="text-slate-700 hover:text-slate-950 text-xs font-semibold uppercase tracking-wide"
-                                    >
-                                        View
-                                    </Link>
-                                    <button
-                                        type="button"
-                                        class="text-slate-700 hover:text-slate-950 text-xs font-semibold uppercase tracking-wide cursor-pointer"
-                                        @click="openEditModal(book)"
-                                    >
-                                        Edit
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="text-rose-700 hover:text-rose-900 text-xs font-semibold uppercase tracking-wide cursor-pointer"
-                                        @click="deleteBook(book)"
-                                    >
-                                        Delete
-                                    </button>
+                                <td class="px-4 py-3 text-right whitespace-nowrap">
+                                    <TableActionButtons
+                                        :view-href="`/books/${book.id}`"
+                                        view-label="View Book"
+                                        edit-label="Edit Book"
+                                        delete-label="Delete Book"
+                                        @edit="openEditModal(book)"
+                                        @delete="deleteBook(book)"
+                                    />
                                 </td>
                             </tr>
                             <tr v-if="books.data.length === 0">

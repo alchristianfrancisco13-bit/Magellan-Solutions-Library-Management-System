@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 #[Fillable(['name', 'email', 'role', 'avatar', 'password'])]
 #[Hidden(['password', 'remember_token'])]
@@ -27,6 +29,7 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'deactivated_at' => 'datetime',
             'role' => UserRole::class,
             'password' => 'hashed',
         ];
@@ -56,6 +59,26 @@ class User extends Authenticatable
     public function isClient(): bool
     {
         return $this->role === UserRole::Client;
+    }
+
+    /**
+     * Determine whether this account has been deactivated by an administrator.
+     */
+    public function isDeactivated(): bool
+    {
+        return $this->deactivated_at !== null;
+    }
+
+    /**
+     * Revoke any active login codes and database sessions for this user.
+     */
+    public function invalidateSessionsAndCodes(): void
+    {
+        LoginCode::where('user_id', $this->id)->delete();
+
+        if (Schema::hasTable('sessions')) {
+            DB::table('sessions')->where('user_id', $this->id)->delete();
+        }
     }
 
     /**

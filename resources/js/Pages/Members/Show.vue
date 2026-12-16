@@ -1,7 +1,9 @@
 <script setup>
+import { ref } from 'vue';
 import { Head, Link } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import QrCode from '../../Components/QrCode.vue';
+import MemberAccountModals from '../../Components/MemberAccountModals.vue';
 import { useCurrency } from '../../composables/useCurrency';
 
 defineProps({
@@ -20,6 +22,9 @@ defineProps({
 });
 
 const { formatCurrency } = useCurrency();
+const passwordMember = ref(null);
+const activationMember = ref(null);
+const deletingMember = ref(null);
 </script>
 
 <template>
@@ -50,16 +55,49 @@ const { formatCurrency } = useCurrency();
                     </Link>
                 </div>
 
-                <span
-                    class="inline-flex items-center px-3 py-1 rounded-full border text-xs font-semibold capitalize"
-                    :class="
-                        member.status === 'active'
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                            : 'border-rose-200 bg-rose-50 text-rose-800'
-                    "
-                >
-                    {{ member.status }}
-                </span>
+                <div class="flex flex-wrap items-center gap-2">
+                    <template v-if="!member.is_admin_account">
+                        <button
+                            type="button"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 cursor-pointer transition-colors"
+                            @click="passwordMember = member"
+                        >
+                            Change Password
+                        </button>
+                        <button
+                            type="button"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors"
+                            :class="
+                                member.is_deactivated
+                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                    : 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100'
+                            "
+                            @click="activationMember = member"
+                        >
+                            {{ member.is_deactivated ? 'Reactivate Account' : 'Deactivate Account' }}
+                        </button>
+                        <button
+                            type="button"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 cursor-pointer transition-colors"
+                            @click="deletingMember = member"
+                        >
+                            Delete Account
+                        </button>
+                    </template>
+
+                    <span
+                        class="inline-flex items-center px-3 py-1 rounded-full border text-xs font-semibold capitalize"
+                        :class="
+                            member.status === 'active'
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                : member.status === 'suspended'
+                                    ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                    : 'border-rose-200 bg-rose-50 text-rose-800'
+                        "
+                    >
+                        {{ member.status }}
+                    </span>
+                </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -230,5 +268,14 @@ const { formatCurrency } = useCurrency();
                 </div>
             </div>
         </div>
+
+        <MemberAccountModals
+            :password-member="passwordMember"
+            :activation-member="activationMember"
+            :delete-member="deletingMember"
+            @close-password="passwordMember = null"
+            @close-activation="activationMember = null"
+            @close-delete="deletingMember = null"
+        />
     </AppLayout>
 </template>

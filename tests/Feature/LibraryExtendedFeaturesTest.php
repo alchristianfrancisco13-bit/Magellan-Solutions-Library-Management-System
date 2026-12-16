@@ -170,7 +170,7 @@ class LibraryExtendedFeaturesTest extends TestCase
                 'book_id' => $book->id,
                 'member_id' => $intruderMember->id,
                 'borrowed_at' => now()->toDateString(),
-                'due_at' => now()->addDays(14)->toDateString(),
+                'due_at' => now()->addDays(3)->toDateString(),
             ])
             ->assertSessionHasErrors('book_id');
 
@@ -629,6 +629,59 @@ class LibraryExtendedFeaturesTest extends TestCase
             ->assertInertia(fn (Assert $page): Assert => $page
                 ->component('ActivityLogs/Index')
                 ->where('summary.totalLogs', ActivityLog::count())
+            );
+    }
+
+    public function test_client_portal_reflects_admin_configured_daily_fine_rate_and_loan_days(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $client = User::factory()->create();
+        Member::factory()->create(['user_id' => $client->id]);
+        $book = Book::factory()->create(['total_copies' => 2, 'available_copies' => 2]);
+
+        $this->actingAs($admin)
+            ->put('/settings', [
+                'library_name' => 'Magellan Solutions Library',
+                'library_email' => 'library@magellan-solutions.com',
+                'library_phone' => '+63 (02) 8888-5427',
+                'library_address' => 'Manila',
+                'library_hours' => 'Mon - Fri, 8:00 AM - 6:00 PM',
+                'currency_symbol' => '₱',
+                'daily_fine_rate' => 100,
+                'max_active_borrowings' => 3,
+                'default_loan_days' => 2,
+                'max_renewals' => 2,
+                'default_renewal_days' => 5,
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($client)
+            ->get('/client')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Client/Catalog')
+                ->where('dailyFineRate', 100)
+                ->where('defaultLoanDays', 2)
+                ->where('librarySettings.daily_fine_rate', 100)
+            );
+
+        $this->actingAs($client)
+            ->get('/client/books/'.$book->id)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Client/BookShow')
+                ->where('dailyFineRate', 100)
+                ->where('defaultLoanDays', 2)
+                ->where('librarySettings.daily_fine_rate', 100)
+            );
+
+        $this->actingAs($client)
+            ->get('/client/faqs')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Client/Faqs')
+                ->where('dailyFineRate', 100)
+                ->where('defaultLoanDays', 2)
             );
     }
 }

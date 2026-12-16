@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, usePage } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import { useCurrency } from '../../composables/useCurrency';
 
@@ -9,14 +9,21 @@ const props = defineProps({
         type: Number,
         required: true,
     },
+    defaultLoanDays: {
+        type: Number,
+        default: 14,
+    },
 });
 
+const page = usePage();
 const search = ref('');
 const selectedCategory = ref('all');
 const openIds = ref(['borrow-how', 'fines-calculation']);
 
 const { formatCurrency } = useCurrency();
-const formattedRate = computed(() => formatCurrency(props.dailyFineRate ?? 1));
+const effectiveDailyFineRate = computed(() => Number(page.props.librarySettings?.daily_fine_rate ?? props.dailyFineRate ?? 1));
+const effectiveLoanDays = computed(() => Math.min(3, Math.max(1, Number(page.props.librarySettings?.default_loan_days ?? props.defaultLoanDays ?? 3))));
+const formattedRate = computed(() => formatCurrency(effectiveDailyFineRate.value));
 
 const categories = [
     { label: 'All Topics', value: 'all' },
@@ -46,7 +53,7 @@ const faqItems = computed(() => [
         category: 'borrowing',
         categoryLabel: 'Borrowing & Approval',
         question: 'What is the standard borrowing period and copy limit?',
-        answer: 'The default loan period pre-selected on the borrow calendar is 14 days, and you can adjust the due date when submitting your request. Each member may hold one active loan or pending request per book title at a time.',
+        answer: `Books can be borrowed for a maximum of 3 days per loan (defaulting to ${effectiveLoanDays.value} ${effectiveLoanDays.value === 1 ? 'day' : 'days'} on the borrow calendar). Each member may hold one active loan or pending request per book title at a time.`,
     },
     {
         id: 'return-process',

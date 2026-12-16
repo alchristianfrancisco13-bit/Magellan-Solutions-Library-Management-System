@@ -76,7 +76,7 @@ class LiveStateSyncTest extends TestCase
             ->post('/client/borrow', [
                 'book_id' => $book->id,
                 'borrowed_at' => now()->toDateString(),
-                'due_at' => now()->addDays(7)->toDateString(),
+                'due_at' => now()->addDays(3)->toDateString(),
                 'notes' => 'Live sync check',
             ])
             ->assertRedirect();

@@ -296,7 +296,7 @@ class ClientPortalTest extends TestCase
         $book = Book::factory()->create(['available_copies' => 2]);
 
         $borrowedAt = now()->addDays(2)->toDateString();
-        $dueAt = now()->addDays(9)->toDateString();
+        $dueAt = now()->addDays(4)->toDateString();
 
         $this->actingAs($client)
             ->post('/client/borrow', [
@@ -311,6 +311,14 @@ class ClientPortalTest extends TestCase
                 'book_id' => $book->id,
                 'borrowed_at' => $borrowedAt,
                 'due_at' => now()->addDay()->toDateString(),
+            ])
+            ->assertSessionHasErrors('due_at');
+
+        $this->actingAs($client)
+            ->post('/client/borrow', [
+                'book_id' => $book->id,
+                'borrowed_at' => $borrowedAt,
+                'due_at' => now()->addDays(6)->toDateString(),
             ])
             ->assertSessionHasErrors('due_at');
 

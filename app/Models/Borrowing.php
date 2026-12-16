@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\BorrowingStatus;
+use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Database\Factories\BorrowingFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -49,11 +50,24 @@ class Borrowing extends Model
 
     public const float DAILY_FINE_RATE = 1.00;
 
+    public const int MAX_BORROW_DAYS = 3;
+
     public const int MAX_ACTIVE_BORROWINGS = 3;
 
     public const int MAX_RENEWALS = 2;
 
     public const int DEFAULT_RENEWAL_DAYS = 7;
+
+    /**
+     * Determine whether the selected due date exceeds the maximum allowed borrow duration.
+     */
+    public static function exceedsMaxBorrowDays(string $borrowedAt, string $dueAt): bool
+    {
+        $start = Carbon::parse($borrowedAt)->startOfDay();
+        $end = Carbon::parse($dueAt)->startOfDay();
+
+        return $start->diffInDays($end, false) > self::MAX_BORROW_DAYS;
+    }
 
     /**
      * Automatically sync cached book_title and member_name columns when saving.

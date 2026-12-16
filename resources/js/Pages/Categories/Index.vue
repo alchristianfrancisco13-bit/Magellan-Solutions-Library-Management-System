@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
+import TableActionButtons from '../../Components/TableActionButtons.vue';
 
 defineProps({
     categories: {
@@ -136,27 +137,15 @@ const deleteCategory = (category) => {
                                         {{ category.books_count }} books
                                     </span>
                                 </td>
-                                <td class="px-4 py-3 text-right whitespace-nowrap space-x-3">
-                                    <Link
-                                        :href="`/categories/${category.id}`"
-                                        class="text-sky-700 hover:text-sky-900 text-xs font-semibold uppercase tracking-wide"
-                                    >
-                                        View
-                                    </Link>
-                                    <button
-                                        type="button"
-                                        class="text-slate-700 hover:text-slate-950 text-xs font-semibold uppercase tracking-wide cursor-pointer"
-                                        @click="startEdit(category)"
-                                    >
-                                        Edit
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="text-rose-700 hover:text-rose-900 text-xs font-semibold uppercase tracking-wide cursor-pointer"
-                                        @click="deleteCategory(category)"
-                                    >
-                                        Delete
-                                    </button>
+                                <td class="px-4 py-3 text-right whitespace-nowrap">
+                                    <TableActionButtons
+                                        :view-href="`/categories/${category.id}`"
+                                        view-label="View Category"
+                                        edit-label="Edit Category"
+                                        delete-label="Delete Category"
+                                        @edit="startEdit(category)"
+                                        @delete="deleteCategory(category)"
+                                    />
                                 </td>
                             </tr>
                             <tr v-if="categories.length === 0">

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
+use App\Models\Borrowing;
 use App\Models\LibrarySetting;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -36,7 +37,7 @@ class SettingController extends Controller
             'currency_symbol' => ['required', 'string', Rule::in(['₱', '$'])],
             'daily_fine_rate' => ['required', 'numeric', 'min:0', 'max:1000'],
             'max_active_borrowings' => ['required', 'integer', 'min:1', 'max:20'],
-            'default_loan_days' => ['required', 'integer', 'min:1', 'max:90'],
+            'default_loan_days' => ['required', 'integer', 'min:1', 'max:'.Borrowing::MAX_BORROW_DAYS],
             'max_renewals' => ['required', 'integer', 'min:0', 'max:10'],
             'default_renewal_days' => ['required', 'integer', 'min:1', 'max:30'],
         ]);

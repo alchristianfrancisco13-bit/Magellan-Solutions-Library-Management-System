@@ -313,7 +313,15 @@ export function useLiveSync() {
                 cache: 'no-store',
             });
 
-            if (response.status === 401 || response.status === 419) {
+            if (response.status === 401) {
+                if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+                    window.location.href = '/login';
+                }
+
+                return;
+            }
+
+            if (response.status === 419) {
                 syncStatus.value = 'paused';
 
                 return;

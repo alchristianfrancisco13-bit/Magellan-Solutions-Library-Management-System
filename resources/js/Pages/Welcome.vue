@@ -114,7 +114,7 @@ const authUser = computed(() => page.props.auth?.user ?? null);
                 <div class="bg-white rounded-xl border border-slate-200/90 p-5">
                     <div class="text-xs font-medium text-slate-500">Standard Borrow Limit</div>
                     <div class="mt-1.5 text-2xl font-bold text-sky-700 tabular-nums">{{ settings.max_active_borrowings ?? 3 }} Books</div>
-                    <div class="text-xs text-slate-500 mt-1">{{ settings.default_loan_days ?? 14 }}-day default loan period</div>
+                    <div class="text-xs text-slate-500 mt-1">{{ settings.default_loan_days ?? 3 }}-day default loan (max 3 days)</div>
                 </div>
                 <div class="bg-white rounded-xl border border-slate-200/90 p-5">
                     <div class="text-xs font-medium text-slate-500">Overdue Rate</div>

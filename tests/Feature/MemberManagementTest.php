@@ -9,6 +9,7 @@ use App\Models\Borrowing;
 use App\Models\Member;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -130,5 +131,110 @@ class MemberManagementTest extends TestCase
                 ->has('borrowings', 1)
                 ->where('borrowings.0.book_title', 'Clean Code')
             );
+    }
+
+    public function test_admin_can_change_member_password_and_provision_account_if_missing(): void
+    {
+        $client = User::factory()->create(['password' => 'OldPassword123!']);
+        $linkedMember = Member::factory()->create([
+            'user_id' => $client->id,
+            'name' => $client->name,
+            'email' => $client->email,
+        ]);
+
+        $manualMember = Member::factory()->create([
+            'user_id' => null,
+            'name' => 'Manual Patron',
+            'email' => 'manual.patron@example.com',
+        ]);
+
+        $admin = User::factory()->admin()->create();
+        $adminMember = Member::factory()->create([
+            'user_id' => $admin->id,
+            'name' => $admin->name,
+            'email' => $admin->email,
+        ]);
+
+        $this->patch("/members/{$linkedMember->id}/password", [
+            'password' => 'NewClientPass#2026',
+            'password_confirmation' => 'NewClientPass#2026',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $client->refresh();
+        $this->assertTrue(Hash::check('NewClientPass#2026', $client->password));
+
+        $this->patch("/members/{$manualMember->id}/password", [
+            'password' => 'Provisioned#2026',
+            'password_confirmation' => 'Provisioned#2026',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $manualMember->refresh();
+        $this->assertNotNull($manualMember->user_id);
+        $this->assertTrue(Hash::check('Provisioned#2026', $manualMember->user->password));
+
+        $this->patch("/members/{$adminMember->id}/password", [
+            'password' => 'ShouldFail#2026',
+            'password_confirmation' => 'ShouldFail#2026',
+        ])->assertRedirect()->assertSessionHas('error');
+    }
+
+    public function test_admin_can_deactivate_reactivate_and_delete_member_account(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $client = User::factory()->create(['password' => 'SecretPass123!']);
+        $member = Member::factory()->create([
+            'user_id' => $client->id,
+            'name' => $client->name,
+            'email' => $client->email,
+        ]);
+
+        $this->actingAs($admin)
+            ->patch("/members/{$member->id}/deactivate")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $member->refresh();
+        $client->refresh();
+        $this->assertSame(MemberStatus::Deactivated, $member->status);
+        $this->assertTrue($client->isDeactivated());
+
+        // Active client session is automatically terminated on next request or live poll
+        $this->actingAs($client)
+            ->getJson('/live-state')
+            ->assertUnauthorized();
+
+        $this->actingAs($client)
+            ->get('/client')
+            ->assertRedirect('/login');
+
+        // Deactivated client cannot sign in again
+        $this->post('/login', [
+            'email' => $client->email,
+            'password' => 'SecretPass123!',
+        ])->assertSessionHasErrors('email');
+
+        // Reactivate restores Active standing and allows sign-in flow again
+        $this->actingAs($admin)
+            ->patch("/members/{$member->id}/activate")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $member->refresh();
+        $client->refresh();
+        $this->assertSame(MemberStatus::Active, $member->status);
+        $this->assertFalse($client->isDeactivated());
+
+        $this->actingAs($client)
+            ->get('/client')
+            ->assertOk();
+
+        // Deleting account removes both member and linked user record
+        $this->actingAs($admin)
+            ->delete("/members/{$member->id}")
+            ->assertRedirect('/members')
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('members', ['id' => $member->id]);
+        $this->assertDatabaseMissing('users', ['id' => $client->id]);
     }
 }

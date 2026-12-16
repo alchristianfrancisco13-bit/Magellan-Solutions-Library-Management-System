@@ -65,7 +65,7 @@ class LibrarySetting extends Model
             'currency_symbol' => '₱',
             'daily_fine_rate' => Borrowing::DAILY_FINE_RATE,
             'max_active_borrowings' => Borrowing::MAX_ACTIVE_BORROWINGS,
-            'default_loan_days' => 14,
+            'default_loan_days' => Borrowing::MAX_BORROW_DAYS,
             'max_renewals' => Borrowing::MAX_RENEWALS,
             'default_renewal_days' => Borrowing::DEFAULT_RENEWAL_DAYS,
         ];
@@ -89,7 +89,7 @@ class LibrarySetting extends Model
                 'currency_symbol' => $record->currency_symbol,
                 'daily_fine_rate' => (float) $record->daily_fine_rate,
                 'max_active_borrowings' => (int) $record->max_active_borrowings,
-                'default_loan_days' => (int) $record->default_loan_days,
+                'default_loan_days' => min(Borrowing::MAX_BORROW_DAYS, max(1, (int) $record->default_loan_days)),
                 'max_renewals' => (int) $record->max_renewals,
                 'default_renewal_days' => (int) $record->default_renewal_days,
             ];

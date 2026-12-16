@@ -4,13 +4,19 @@ namespace App\Http\Controllers;
 
 use App\Enums\BorrowingStatus;
 use App\Enums\MemberStatus;
+use App\Enums\UserRole;
 use App\Http\Requests\StoreMemberRequest;
 use App\Http\Requests\UpdateMemberRequest;
 use App\Models\ActivityLog;
 use App\Models\Borrowing;
 use App\Models\Member;
+use App\Models\User;
+use App\Notifications\LibraryActivityNotification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -25,6 +31,7 @@ class MemberController extends Controller
         $status = (string) $request->string('status', 'all');
 
         $members = Member::query()
+            ->with('user:id,email,role,deactivated_at')
             ->withCount([
                 'borrowings as active_borrowings_count' => fn ($query) => $query->whereIn('status', [BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested]),
             ])
@@ -35,9 +42,12 @@ class MemberController extends Controller
                         ->orWhere('member_code', 'like', "%{$search}%");
                 });
             })
-            ->when(in_array($status, [MemberStatus::Active->value, MemberStatus::Suspended->value], true), function ($query) use ($status): void {
-                $query->where('status', $status);
-            })
+            ->when(
+                in_array($status, [MemberStatus::Active->value, MemberStatus::Suspended->value, MemberStatus::Deactivated->value], true),
+                function ($query) use ($status): void {
+                    $query->where('status', $status);
+                },
+            )
             ->orderBy('name')
             ->paginate(10)
             ->withQueryString()
@@ -51,6 +61,9 @@ class MemberController extends Controller
                 'status' => $member->status->value,
                 'joined_at' => $member->joined_at->toDateString(),
                 'active_borrowings_count' => $member->active_borrowings_count,
+                'has_account' => $member->user !== null,
+                'is_admin_account' => $member->user?->isAdmin() ?? false,
+                'is_deactivated' => ($member->user?->isDeactivated() ?? false) || $member->status === MemberStatus::Deactivated,
             ]);
 
         return Inertia::render('Members/Index', [
@@ -170,6 +183,8 @@ class MemberController extends Controller
      */
     public function show(Member $member): Response
     {
+        $member->load('user:id,email,role,deactivated_at');
+
         $borrowings = $member->borrowings()
             ->with('book:id,title,author,isbn,shelf_location')
             ->latest('id')
@@ -205,6 +220,9 @@ class MemberController extends Controller
                 'address' => $member->address,
                 'status' => $member->status->value,
                 'joined_at' => $member->joined_at->toDateString(),
+                'has_account' => $member->user !== null,
+                'is_admin_account' => $member->user?->isAdmin() ?? false,
+                'is_deactivated' => ($member->user?->isDeactivated() ?? false) || $member->status === MemberStatus::Deactivated,
             ],
             'borrowings' => $borrowings->values()->all(),
             'summary' => [
@@ -250,12 +268,30 @@ class MemberController extends Controller
      */
     public function update(UpdateMemberRequest $request, Member $member): RedirectResponse
     {
+        $member->loadMissing('user');
         $previousStatus = $member->status->value;
         $newStatus = (string) $request->validated('status');
 
-        $member->update([
-            'status' => $newStatus,
-        ]);
+        if ($newStatus === MemberStatus::Deactivated->value) {
+            if ($error = $this->guardManageableAccount($request, $member, 'deactivated')) {
+                return redirect()->route('members.index')->with('error', $error);
+            }
+        }
+
+        DB::transaction(function () use ($member, $newStatus): void {
+            $member->update([
+                'status' => $newStatus,
+            ]);
+
+            if ($member->user) {
+                if ($newStatus === MemberStatus::Deactivated->value) {
+                    $member->user->forceFill(['deactivated_at' => now()])->save();
+                    $member->user->invalidateSessionsAndCodes();
+                } elseif ($member->user->isDeactivated()) {
+                    $member->user->forceFill(['deactivated_at' => null])->save();
+                }
+            }
+        });
 
         ActivityLog::record(
             actor: $request->user(),
@@ -271,23 +307,191 @@ class MemberController extends Controller
     }
 
     /**
-     * Remove the specified member from storage.
+     * Deactivate a member account and revoke its active login access.
+     */
+    public function deactivate(Request $request, Member $member): RedirectResponse
+    {
+        $member->loadMissing('user');
+
+        if ($error = $this->guardManageableAccount($request, $member, 'deactivated')) {
+            return back()->with('error', $error);
+        }
+
+        DB::transaction(function () use ($member): void {
+            $member->update(['status' => MemberStatus::Deactivated]);
+
+            if ($member->user) {
+                $member->user->forceFill(['deactivated_at' => now()])->save();
+                $member->user->invalidateSessionsAndCodes();
+            }
+        });
+
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'deactivated',
+            subjectType: 'Member',
+            subjectId: $member->id,
+            subjectLabel: $member->name,
+            description: sprintf('Deactivated account for %s (%s).', $member->name, $member->member_code),
+            metadata: ['member_code' => $member->member_code],
+        );
+
+        return back()->with('success', sprintf('Account for %s has been deactivated.', $member->name));
+    }
+
+    /**
+     * Reactivate a previously deactivated or suspended member account.
+     */
+    public function activate(Request $request, Member $member): RedirectResponse
+    {
+        $member->loadMissing('user');
+
+        DB::transaction(function () use ($member): void {
+            $member->update(['status' => MemberStatus::Active]);
+
+            if ($member->user) {
+                $member->user->forceFill(['deactivated_at' => null])->save();
+            }
+        });
+
+        if ($member->user) {
+            $member->user->notify(new LibraryActivityNotification(
+                type: 'account_reactivated',
+                title: 'Account Reactivated',
+                message: 'Your library account has been reactivated by an administrator. You may now sign in and borrow books.',
+                actionUrl: '/client',
+            ));
+        }
+
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'activated',
+            subjectType: 'Member',
+            subjectId: $member->id,
+            subjectLabel: $member->name,
+            description: sprintf('Reactivated account for %s (%s).', $member->name, $member->member_code),
+            metadata: ['member_code' => $member->member_code],
+        );
+
+        return back()->with('success', sprintf('Account for %s has been reactivated.', $member->name));
+    }
+
+    /**
+     * Update or provision a client account password for the specified member.
+     */
+    public function updatePassword(Request $request, Member $member): RedirectResponse
+    {
+        $member->loadMissing('user');
+
+        if ($error = $this->guardManageableAccount($request, $member, 'password-updated')) {
+            return back()->with('error', $error);
+        }
+
+        $validated = $request->validate([
+            'password' => ['required', 'string', 'confirmed', Password::defaults()],
+        ]);
+
+        /** @var ?User $targetUser */
+        $targetUser = null;
+
+        $conflictError = null;
+
+        DB::transaction(function () use ($member, $validated, &$targetUser, &$conflictError): void {
+            $user = $member->user;
+
+            if (! $user) {
+                $existingByEmail = User::where('email', $member->email)->first();
+
+                if ($existingByEmail) {
+                    if ($existingByEmail->isAdmin()) {
+                        $conflictError = 'Email belongs to an administrator account and cannot be modified here.';
+
+                        return;
+                    }
+
+                    $user = $existingByEmail;
+                    $member->update(['user_id' => $user->id]);
+                } else {
+                    $user = User::create([
+                        'name' => $member->name,
+                        'email' => $member->email,
+                        'role' => UserRole::Client,
+                        'password' => $validated['password'],
+                    ]);
+                    $user->forceFill(['email_verified_at' => now()])->save();
+                    $member->update(['user_id' => $user->id]);
+                }
+            }
+
+            $user->update(['password' => $validated['password']]);
+            $user->invalidateSessionsAndCodes();
+            $targetUser = $user;
+        });
+
+        if ($conflictError !== null) {
+            return back()->with('error', $conflictError);
+        }
+
+        if ($targetUser) {
+            $targetUser->notify(new LibraryActivityNotification(
+                type: 'account_password_changed',
+                title: 'Password Updated by Administrator',
+                message: 'An administrator reset your account password. Please sign in using your new password.',
+                actionUrl: '/profile',
+            ));
+        }
+
+        ActivityLog::record(
+            actor: $request->user(),
+            action: 'password_updated',
+            subjectType: 'Member',
+            subjectId: $member->id,
+            subjectLabel: $member->name,
+            description: sprintf('Updated login password for %s (%s).', $member->name, $member->member_code),
+            metadata: ['member_code' => $member->member_code],
+        );
+
+        return back()->with('success', sprintf('Account password updated for %s.', $member->name));
+    }
+
+    /**
+     * Permanently delete the member profile and linked client user account.
      */
     public function destroy(Request $request, Member $member): RedirectResponse
     {
+        $member->loadMissing('user');
+
+        if ($error = $this->guardManageableAccount($request, $member, 'deleted')) {
+            return redirect()->route('members.index')->with('error', $error);
+        }
+
         $hasActiveBorrowings = $member->borrowings()
             ->whereIn('status', [BorrowingStatus::Pending, BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested])
             ->exists();
 
         if ($hasActiveBorrowings) {
-            return redirect()->route('members.index')->with('error', 'Cannot delete a member who currently has unreturned books.');
+            return redirect()->route('members.index')->with('error', 'Cannot delete an account that still has active or pending unreturned books.');
         }
 
         $memberId = $member->id;
         $memberName = $member->name;
         $memberCode = $member->member_code;
 
-        $member->delete();
+        DB::transaction(function () use ($member): void {
+            $linkedUser = $member->user;
+
+            $member->delete();
+
+            if ($linkedUser) {
+                if ($linkedUser->avatar) {
+                    Storage::disk('public')->delete($linkedUser->avatar);
+                }
+
+                $linkedUser->notifications()->delete();
+                $linkedUser->invalidateSessionsAndCodes();
+                $linkedUser->delete();
+            }
+        });
 
         ActivityLog::record(
             actor: $request->user(),
@@ -295,10 +499,28 @@ class MemberController extends Controller
             subjectType: 'Member',
             subjectId: $memberId,
             subjectLabel: $memberName,
-            description: sprintf('Removed member %s (%s).', $memberName, $memberCode),
+            description: sprintf('Deleted member account %s (%s).', $memberName, $memberCode),
             metadata: ['member_code' => $memberCode],
         );
 
-        return redirect()->route('members.index')->with('success', 'Member removed.');
+        return redirect()->route('members.index')->with('success', sprintf('Account for %s has been deleted.', $memberName));
+    }
+
+    /**
+     * Prevent administrative member-directory actions from altering administrator or self accounts.
+     */
+    private function guardManageableAccount(Request $request, Member $member, string $actionVerb): ?string
+    {
+        $user = $member->user;
+
+        if (! $user) {
+            return null;
+        }
+
+        if ($user->isAdmin() || $user->id === $request->user()?->id) {
+            return sprintf('Administrator accounts cannot be %s from the member directory.', $actionVerb);
+        }
+
+        return null;
     }
 }

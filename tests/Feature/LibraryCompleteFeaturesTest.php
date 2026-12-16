@@ -168,7 +168,21 @@ class LibraryCompleteFeaturesTest extends TestCase
             'currency_symbol' => '$',
             'daily_fine_rate' => 2.50,
             'max_active_borrowings' => 5,
-            'default_loan_days' => 21,
+            'default_loan_days' => 5,
+            'max_renewals' => 3,
+            'default_renewal_days' => 10,
+        ])->assertSessionHasErrors('default_loan_days');
+
+        $this->put('/settings', [
+            'library_name' => 'Magellan Central Library',
+            'library_email' => 'desk@magellan.local',
+            'library_phone' => '+63 917 555 0100',
+            'library_address' => 'Cebu City',
+            'library_hours' => 'Mon-Fri 9:00 AM - 6:00 PM',
+            'currency_symbol' => '$',
+            'daily_fine_rate' => 2.50,
+            'max_active_borrowings' => 5,
+            'default_loan_days' => 3,
             'max_renewals' => 3,
             'default_renewal_days' => 10,
         ])

@@ -20,7 +20,37 @@ defineProps({
 const page = usePage();
 const showFlash = ref(true);
 const mobileMenuOpen = ref(false);
+const SIDEBAR_STORAGE_KEY = 'lms_desktop_sidebar_open';
+const desktopSidebarOpen = ref(
+    typeof window === 'undefined'
+        ? true
+        : (window.localStorage.getItem(SIDEBAR_STORAGE_KEY) ?? 'true') === 'true',
+);
 const notificationsOpen = ref(false);
+
+const isDesktopViewport = () => typeof window !== 'undefined' && window.innerWidth >= 1024;
+
+const toggleSidebar = () => {
+    if (isDesktopViewport()) {
+        desktopSidebarOpen.value = !desktopSidebarOpen.value;
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(desktopSidebarOpen.value));
+
+        return;
+    }
+
+    mobileMenuOpen.value = !mobileMenuOpen.value;
+};
+
+const closeSidebar = () => {
+    if (isDesktopViewport()) {
+        desktopSidebarOpen.value = false;
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, 'false');
+
+        return;
+    }
+
+    mobileMenuOpen.value = false;
+};
 
 const { syncStatus, liveToasts, dismissToast, checkNow } = useLiveSync();
 
@@ -184,29 +214,36 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
         />
 
         <aside
-            class="fixed inset-y-0 left-0 z-50 w-68 bg-gradient-to-b from-[#071120] via-[#0B1B33] to-[#081224] text-slate-200 border-r border-slate-800/80 flex flex-col transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:z-30 lg:translate-x-0 shrink-0 shadow-xl lg:shadow-none"
-            :class="mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'"
+            class="fixed inset-y-0 left-0 z-50 bg-gradient-to-b from-[#071120] via-[#0B1B33] to-[#081224] text-slate-200 border-slate-800/80 flex flex-col transition-all duration-200 lg:sticky lg:top-0 lg:h-screen lg:z-30 shrink-0 shadow-xl lg:shadow-none"
+            :class="[
+                mobileMenuOpen ? 'translate-x-0 w-68 border-r' : '-translate-x-full w-68 border-r',
+                desktopSidebarOpen
+                    ? 'lg:translate-x-0 lg:w-68 lg:border-r lg:opacity-100'
+                    : 'lg:-translate-x-full lg:w-0 lg:border-r-0 lg:overflow-hidden lg:opacity-0 lg:pointer-events-none',
+            ]"
         >
-            <div class="px-5 h-16 bg-white logo-surface border-b border-slate-200/90 flex items-center justify-between gap-2 shrink-0">
-                <Link :href="isAdmin ? '/' : '/client'" class="flex items-center min-w-0">
-                    <img
-                        :src="magellanLogoFull"
-                        alt="Magellan Solutions"
-                        class="h-9 w-auto object-contain"
-                    />
-                </Link>
+            <div class="w-68 h-full flex flex-col min-h-0">
+                <div class="px-5 h-16 bg-white logo-surface border-b border-slate-200/90 flex items-center justify-between gap-2 shrink-0">
+                    <Link :href="isAdmin ? '/' : '/client'" class="flex items-center min-w-0">
+                        <img
+                            :src="magellanLogoFull"
+                            alt="Magellan Solutions"
+                            class="h-9 w-auto object-contain"
+                        />
+                    </Link>
 
-                <button
-                    type="button"
-                    class="lg:hidden text-slate-500 hover:text-slate-900 p-1 cursor-pointer"
-                    aria-label="Close menu"
-                    @click="mobileMenuOpen = false"
-                >
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-                    </svg>
-                </button>
-            </div>
+                    <button
+                        type="button"
+                        class="text-slate-500 hover:text-slate-900 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
+                        aria-label="Hide sidebar"
+                        title="Hide sidebar"
+                        @click="closeSidebar"
+                    >
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
 
             <div class="px-5 py-3 border-b border-white/[0.08] bg-white/[0.03] shrink-0">
                 <div class="text-[11px] font-semibold uppercase tracking-[0.14em] text-sky-400">
@@ -486,17 +523,19 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
                     </button>
                 </div>
             </div>
+            </div>
         </aside>
 
         <div class="flex-1 min-w-0 flex flex-col">
             <header class="bg-white/90 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30">
-                <div class="px-4 sm:px-8 h-16 flex items-center justify-between gap-4 max-w-7xl w-full mx-auto">
+                <div class="px-3 sm:px-5 h-16 flex items-center justify-between gap-4 w-full">
                     <div class="flex items-center gap-3 min-w-0">
                         <button
                             type="button"
-                            class="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
-                            aria-label="Open menu"
-                            @click="mobileMenuOpen = true"
+                            class="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 cursor-pointer transition-colors"
+                            aria-label="Toggle sidebar"
+                            title="Show / hide sidebar"
+                            @click="toggleSidebar"
                         >
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />

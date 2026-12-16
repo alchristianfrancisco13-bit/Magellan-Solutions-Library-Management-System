@@ -1,9 +1,10 @@
 <script setup>
-import { ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
 import { useCurrency } from '../../composables/useCurrency';
+import { addDaysIso, todayIso } from '../../utils/date';
 
 const props = defineProps({
     borrowings: {
@@ -61,8 +62,9 @@ const rejectRenewalForm = useForm({
     reason: '',
 });
 
-const today = new Date().toISOString().slice(0, 10);
-const defaultDue = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+const MAX_BORROW_DAYS = 3;
+const today = todayIso();
+const defaultDue = addDaysIso(today, MAX_BORROW_DAYS);
 
 const form = useForm({
     book_id: '',
@@ -71,6 +73,21 @@ const form = useForm({
     due_at: defaultDue,
     notes: '',
 });
+
+const maxIssueDueDate = computed(() => addDaysIso(form.borrowed_at, MAX_BORROW_DAYS));
+
+watch(
+    () => form.borrowed_at,
+    (nextBorrowDate) => {
+        if (!nextBorrowDate) {
+            return;
+        }
+        const limitIso = addDaysIso(nextBorrowDate, MAX_BORROW_DAYS);
+        if (!form.due_at || form.due_at < nextBorrowDate || form.due_at > limitIso) {
+            form.due_at = limitIso;
+        }
+    },
+);
 
 const applyFilters = () => {
     router.get(
@@ -571,10 +588,12 @@ const { formatCurrency } = useCurrency();
                         </div>
 
                         <div>
-                            <label class="block text-xs font-semibold text-slate-700 mb-1">Due Date *</label>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Due Date * (Max 3 days)</label>
                             <input
                                 v-model="form.due_at"
                                 type="date"
+                                :min="form.borrowed_at"
+                                :max="maxIssueDueDate"
                                 required
                                 class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                             />

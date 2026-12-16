@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
+import { addDaysIso, formatLocalIsoDate, parseLocalIsoDate, todayIso } from '../utils/date';
 
 const props = defineProps({
     borrowedAt: {
@@ -12,7 +13,11 @@ const props = defineProps({
     },
     minDate: {
         type: String,
-        default: () => new Date().toISOString().slice(0, 10),
+        default: () => todayIso(),
+    },
+    maxDays: {
+        type: Number,
+        default: 3,
     },
 });
 
@@ -20,21 +25,7 @@ const emit = defineEmits(['update:borrowedAt', 'update:dueAt']);
 
 const activeSelection = ref('due');
 
-const parseIsoDate = (iso) => {
-    const [year, month, day] = iso.split('-').map(Number);
-
-    return new Date(year, month - 1, day);
-};
-
-const formatIsoDate = (date) => {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-
-    return `${year}-${month}-${day}`;
-};
-
-const initialDate = props.borrowedAt ? parseIsoDate(props.borrowedAt) : new Date();
+const initialDate = props.borrowedAt ? parseLocalIsoDate(props.borrowedAt) : new Date();
 const viewYear = ref(initialDate.getFullYear());
 const viewMonth = ref(initialDate.getMonth());
 
@@ -45,7 +36,7 @@ watch(
             return;
         }
 
-        const parsed = parseIsoDate(newVal);
+        const parsed = parseLocalIsoDate(newVal);
         viewYear.value = parsed.getFullYear();
         viewMonth.value = parsed.getMonth();
     },
@@ -58,6 +49,21 @@ const monthLabel = computed(() =>
 );
 
 const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+const maxDueDateIso = computed(() => {
+    if (!props.maxDays || props.maxDays <= 0 || !props.borrowedAt) {
+        return null;
+    }
+
+    return addDaysIso(props.borrowedAt, props.maxDays);
+});
+
+const durationPresets = computed(() => {
+    const limit = props.maxDays > 0 ? props.maxDays : 30;
+    const basePresets = limit <= 3 ? [1, 2, 3] : [3, 7, 14, 30];
+
+    return basePresets.filter((days) => days <= limit);
+});
 
 const calendarDays = computed(() => {
     const firstDayOfMonth = new Date(viewYear.value, viewMonth.value, 1);
@@ -72,12 +78,13 @@ const calendarDays = computed(() => {
 
     for (let day = 1; day <= daysInMonth; day++) {
         const dateObj = new Date(viewYear.value, viewMonth.value, day);
-        const iso = formatIsoDate(dateObj);
+        const iso = formatLocalIsoDate(dateObj);
+        const exceedsLimit = activeSelection.value === 'due' && maxDueDateIso.value && iso > maxDueDateIso.value;
 
         cells.push({
             day,
             iso,
-            disabled: iso < props.minDate,
+            disabled: iso < props.minDate || Boolean(exceedsLimit),
             isBorrow: iso === props.borrowedAt,
             isDue: iso === props.dueAt,
             inRange: iso > props.borrowedAt && iso < props.dueAt,
@@ -113,10 +120,11 @@ const selectDay = (cell) => {
 
     if (activeSelection.value === 'borrow') {
         emit('update:borrowedAt', cell.iso);
-        if (props.dueAt < cell.iso) {
-            const nextDue = parseIsoDate(cell.iso);
-            nextDue.setDate(nextDue.getDate() + 14);
-            emit('update:dueAt', formatIsoDate(nextDue));
+        const limit = props.maxDays > 0 ? props.maxDays : 3;
+        const maxAllowedIso = addDaysIso(cell.iso, limit);
+
+        if (props.dueAt < cell.iso || (props.maxDays > 0 && props.dueAt > maxAllowedIso)) {
+            emit('update:dueAt', maxAllowedIso);
         }
         activeSelection.value = 'due';
 
@@ -130,13 +138,18 @@ const selectDay = (cell) => {
         return;
     }
 
+    if (maxDueDateIso.value && cell.iso > maxDueDateIso.value) {
+        emit('update:dueAt', maxDueDateIso.value);
+
+        return;
+    }
+
     emit('update:dueAt', cell.iso);
 };
 
 const applyDurationDays = (days) => {
-    const base = parseIsoDate(props.borrowedAt || props.minDate);
-    base.setDate(base.getDate() + days);
-    emit('update:dueAt', formatIsoDate(base));
+    const cappedDays = props.maxDays > 0 ? Math.min(days, props.maxDays) : days;
+    emit('update:dueAt', addDaysIso(props.borrowedAt || props.minDate, cappedDays));
 };
 </script>
 
@@ -172,7 +185,7 @@ const applyDurationDays = (days) => {
 
             <div class="flex items-center gap-1">
                 <button
-                    v-for="days in [7, 14, 30]"
+                    v-for="days in durationPresets"
                     :key="days"
                     type="button"
                     class="px-2 py-0.5 rounded border border-slate-200 bg-white text-[11px] font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
@@ -253,7 +266,7 @@ const applyDurationDays = (days) => {
                         Loan Period
                     </span>
                 </div>
-                <span>Click dates or use presets</span>
+                <span>Max {{ maxDays }} {{ maxDays === 1 ? 'day' : 'days' }} loan limit</span>
             </div>
         </div>
     </div>

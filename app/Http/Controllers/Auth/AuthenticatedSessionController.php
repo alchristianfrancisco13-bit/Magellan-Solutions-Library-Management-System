@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Auth;
 
+use App\Enums\MemberStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Mail\LoginCodeMail;
@@ -49,6 +50,14 @@ class AuthenticatedSessionController extends Controller
         if (! $user || ! Hash::check((string) $credentials['password'], $user->password)) {
             throw ValidationException::withMessages([
                 'email' => 'The provided credentials do not match our records.',
+            ]);
+        }
+
+        $user->loadMissing('member:id,user_id,status');
+
+        if (! $user->isAdmin() && ($user->isDeactivated() || $user->member?->status === MemberStatus::Deactivated)) {
+            throw ValidationException::withMessages([
+                'email' => 'Your account has been deactivated by an administrator. Please contact the library desk.',
             ]);
         }
 
@@ -141,6 +150,16 @@ class AuthenticatedSessionController extends Controller
             return redirect()
                 ->route('login')
                 ->with('error', 'Your verification code has expired. Please sign in again.');
+        }
+
+        $user->loadMissing('member:id,user_id,status');
+
+        if (! $user->isAdmin() && ($user->isDeactivated() || $user->member?->status === MemberStatus::Deactivated)) {
+            $this->clearChallenge($request);
+
+            return redirect()
+                ->route('login')
+                ->with('error', 'Your account has been deactivated by an administrator.');
         }
 
         if ($loginCode->attempts >= self::MAX_ATTEMPTS) {
