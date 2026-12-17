@@ -41,17 +41,6 @@ const toggleSidebar = () => {
     mobileMenuOpen.value = !mobileMenuOpen.value;
 };
 
-const closeSidebar = () => {
-    if (isDesktopViewport()) {
-        desktopSidebarOpen.value = false;
-        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, 'false');
-
-        return;
-    }
-
-    mobileMenuOpen.value = false;
-};
-
 const { syncStatus, liveToasts, dismissToast, checkNow } = useLiveSync();
 
 const syncBadgeLabel = computed(() => {
@@ -231,18 +220,6 @@ const formattedDate = new Intl.DateTimeFormat('en-US', {
                             class="h-9 w-auto object-contain"
                         />
                     </Link>
-
-                    <button
-                        type="button"
-                        class="text-slate-500 hover:text-slate-900 p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
-                        aria-label="Hide sidebar"
-                        title="Hide sidebar"
-                        @click="closeSidebar"
-                    >
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-                        </svg>
-                    </button>
                 </div>
 
             <div class="px-5 py-3 border-b border-white/[0.08] bg-white/[0.03] shrink-0">

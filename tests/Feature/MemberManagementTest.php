@@ -237,4 +237,53 @@ class MemberManagementTest extends TestCase
         $this->assertDatabaseMissing('members', ['id' => $member->id]);
         $this->assertDatabaseMissing('users', ['id' => $client->id]);
     }
+
+    public function test_members_pages_expose_member_profile_avatar_and_details(): void
+    {
+        $client = User::factory()->create([
+            'name' => 'Clara Santos',
+            'email' => 'clara.santos@example.com',
+            'avatar' => 'avatars/clara-avatar.png',
+        ]);
+        $member = Member::factory()->create([
+            'user_id' => $client->id,
+            'name' => 'Clara Santos',
+            'email' => 'clara.santos@example.com',
+            'phone' => '0917-222-3333',
+            'address' => '240 Ayala Ave, Makati',
+        ]);
+        Borrowing::factory()->create([
+            'member_id' => $member->id,
+            'status' => BorrowingStatus::Borrowed,
+        ]);
+
+        $this->get('/members')
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Members/Index')
+                ->where('members.data.0.name', 'Clara Santos')
+                ->where('members.data.0.address', '240 Ayala Ave, Makati')
+                ->where('members.data.0.avatar_url', '/storage/avatars/clara-avatar.png')
+                ->where('members.data.0.has_account', true)
+                ->where('members.data.0.email_verified', true)
+                ->where('members.data.0.total_borrowings_count', 1)
+            );
+
+        $this->get("/members/{$member->id}")
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Members/Show')
+                ->where('member.avatar_url', '/storage/avatars/clara-avatar.png')
+                ->where('member.address', '240 Ayala Ave, Makati')
+                ->where('member.has_account', true)
+                ->where('member.email_verified', true)
+            );
+
+        $this->get('/borrowers')
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Members/Borrowers')
+                ->where('borrowers.data.0.avatar_url', '/storage/avatars/clara-avatar.png')
+            );
+    }
 }

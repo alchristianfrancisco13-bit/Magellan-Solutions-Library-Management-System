@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref } from 'vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
+import ImagePreviewModal from '../../Components/ImagePreviewModal.vue';
 import { useCurrency } from '../../composables/useCurrency';
 
 const props = defineProps({
@@ -24,6 +25,15 @@ const status = ref(props.filters.status ?? 'all');
 const payingItem = ref(null);
 const receiptPreviewUrl = ref(null);
 const receiptFileInput = ref(null);
+const modalImage = ref(null);
+
+const openImageModal = (item) => {
+    modalImage.value = {
+        src: item.fine_payment_proof_url,
+        title: 'Uploaded Payment Receipt',
+        subtitle: `${item.book_title}${item.fine_payment_reference ? ` · Ref: ${item.fine_payment_reference}` : ''}`,
+    };
+};
 
 const payForm = useForm({
     payment_method: 'GCash',
@@ -247,15 +257,14 @@ const { formatCurrency } = useCurrency();
                                         <div class="font-mono text-[11px] text-slate-500">
                                             {{ item.fine_receipt_number }}
                                         </div>
-                                        <a
+                                        <button
                                             v-if="item.fine_payment_proof_url"
-                                            :href="item.fine_payment_proof_url"
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            class="inline-block text-[11px] font-semibold text-sky-700 hover:underline"
+                                            type="button"
+                                            class="inline-block text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                                            @click="openImageModal(item)"
                                         >
                                             Uploaded Receipt
-                                        </a>
+                                        </button>
                                     </div>
                                     <div v-else-if="item.fine_payment_pending" class="space-y-0.5">
                                         <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-800 text-xs font-medium">
@@ -264,15 +273,14 @@ const { formatCurrency } = useCurrency();
                                         <div v-if="item.fine_payment_reference" class="font-mono text-[11px] text-slate-500">
                                             Ref: {{ item.fine_payment_reference }}
                                         </div>
-                                        <a
+                                        <button
                                             v-if="item.fine_payment_proof_url"
-                                            :href="item.fine_payment_proof_url"
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            class="inline-block text-[11px] font-semibold text-sky-700 hover:underline"
+                                            type="button"
+                                            class="inline-block text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                                            @click="openImageModal(item)"
                                         >
                                             View Uploaded Receipt
-                                        </a>
+                                        </button>
                                     </div>
                                     <span
                                         v-else-if="item.status === 'borrowed' || item.status === 'return_requested'"
@@ -468,5 +476,12 @@ const { formatCurrency } = useCurrency();
                 </form>
             </div>
         </div>
+
+        <ImagePreviewModal
+            :src="modalImage?.src ?? null"
+            :title="modalImage?.title ?? 'Uploaded Payment Receipt'"
+            :subtitle="modalImage?.subtitle ?? ''"
+            @close="modalImage = null"
+        />
     </AppLayout>
 </template>

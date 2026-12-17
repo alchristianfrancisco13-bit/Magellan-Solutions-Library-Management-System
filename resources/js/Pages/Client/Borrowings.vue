@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref } from 'vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
+import ImagePreviewModal from '../../Components/ImagePreviewModal.vue';
 import { useCurrency } from '../../composables/useCurrency';
 
 const props = defineProps({
@@ -26,6 +27,16 @@ const cancellingBorrowing = ref(null);
 const renewingBorrowing = ref(null);
 const proofPreviewUrl = ref(null);
 const proofFileInput = ref(null);
+const modalImage = ref(null);
+
+const openImageModal = (item) => {
+    modalImage.value = {
+        src: item.return_proof_url,
+        title: 'Proof of Return Photo',
+        subtitle: item.book_title,
+        notes: item.return_notes || '',
+    };
+};
 const returnForm = useForm({
     return_proof_image: null,
     return_notes: '',
@@ -385,15 +396,14 @@ const { formatCurrency } = useCurrency();
                                         <span class="text-xs text-amber-700 font-medium">
                                             Requested {{ item.return_requested_at }}
                                         </span>
-                                        <a
+                                        <button
                                             v-if="item.return_proof_url"
-                                            :href="item.return_proof_url"
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            class="text-[11px] font-semibold text-sky-700 hover:underline"
+                                            type="button"
+                                            class="text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                                            @click="openImageModal(item)"
                                         >
                                             View Proof Photo
-                                        </a>
+                                        </button>
                                     </div>
                                     <span
                                         v-else-if="item.status === 'cancelled'"
@@ -409,15 +419,14 @@ const { formatCurrency } = useCurrency();
                                     </span>
                                     <div v-else class="inline-flex flex-col items-end gap-1">
                                         <span class="text-xs text-slate-400">Confirmed</span>
-                                        <a
+                                        <button
                                             v-if="item.return_proof_url"
-                                            :href="item.return_proof_url"
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            class="text-[11px] font-semibold text-sky-700 hover:underline"
+                                            type="button"
+                                            class="text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                                            @click="openImageModal(item)"
                                         >
                                             View Proof
-                                        </a>
+                                        </button>
                                     </div>
                                 </td>
                             </tr>
@@ -672,5 +681,13 @@ const { formatCurrency } = useCurrency();
                 </form>
             </div>
         </div>
+
+        <ImagePreviewModal
+            :src="modalImage?.src ?? null"
+            :title="modalImage?.title ?? 'Proof of Return Photo'"
+            :subtitle="modalImage?.subtitle ?? ''"
+            :notes="modalImage?.notes ?? ''"
+            @close="modalImage = null"
+        />
     </AppLayout>
 </template>

@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
+import UserAvatar from '../../Components/UserAvatar.vue';
 import { useCurrency } from '../../composables/useCurrency';
 
 const props = defineProps({
@@ -150,24 +151,29 @@ const { formatCurrency } = useCurrency();
                         <tbody class="divide-y divide-slate-200/80">
                             <tr v-for="borrower in borrowers.data" :key="borrower.id" class="hover:bg-slate-50/70 transition-colors align-top">
                                 <td class="px-5 py-4 whitespace-nowrap">
-                                    <Link
-                                        :href="`/members/${borrower.id}`"
-                                        class="font-semibold text-slate-900 hover:text-sky-700 hover:underline underline-offset-4"
-                                    >
-                                        {{ borrower.name }}
-                                    </Link>
-                                    <div class="font-mono text-xs text-slate-500 mt-0.5">{{ borrower.member_code }}</div>
-                                    <div class="text-xs text-slate-500 mt-0.5">{{ borrower.email }}</div>
-                                    <span
-                                        class="mt-1.5 inline-flex items-center px-2 py-0.5 rounded border text-[11px] font-medium capitalize"
-                                        :class="
-                                            borrower.status === 'active'
-                                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                                : 'border-rose-200 bg-rose-50 text-rose-800'
-                                        "
-                                    >
-                                        {{ borrower.status }}
-                                    </span>
+                                    <div class="flex items-start gap-3">
+                                        <UserAvatar :src="borrower.avatar_url" :name="borrower.name" size="md" />
+                                        <div>
+                                            <Link
+                                                :href="`/members/${borrower.id}`"
+                                                class="font-semibold text-slate-900 hover:text-sky-700 hover:underline underline-offset-4"
+                                            >
+                                                {{ borrower.name }}
+                                            </Link>
+                                            <div class="font-mono text-xs text-slate-500 mt-0.5">{{ borrower.member_code }}</div>
+                                            <div class="text-xs text-slate-500 mt-0.5">{{ borrower.email }}</div>
+                                            <span
+                                                class="mt-1.5 inline-flex items-center px-2 py-0.5 rounded border text-[11px] font-medium capitalize"
+                                                :class="
+                                                    borrower.status === 'active'
+                                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                                        : 'border-rose-200 bg-rose-50 text-rose-800'
+                                                "
+                                            >
+                                                {{ borrower.status }}
+                                            </span>
+                                        </div>
+                                    </div>
                                 </td>
 
                                 <td class="px-5 py-4 whitespace-nowrap">

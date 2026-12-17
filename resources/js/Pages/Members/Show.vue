@@ -4,6 +4,7 @@ import { Head, Link } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import QrCode from '../../Components/QrCode.vue';
 import MemberAccountModals from '../../Components/MemberAccountModals.vue';
+import UserAvatar from '../../Components/UserAvatar.vue';
 import { useCurrency } from '../../composables/useCurrency';
 
 defineProps({
@@ -134,24 +135,49 @@ const deletingMember = ref(null);
                     <h2 class="text-sm font-semibold text-slate-900">Member Profile &amp; Library Pass</h2>
                 </div>
                 <div class="grid grid-cols-1 lg:grid-cols-12">
-                    <dl class="lg:col-span-9 divide-y divide-slate-200/80 text-sm grid grid-cols-1 md:grid-cols-2">
-                        <div class="px-6 py-3.5">
-                            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Full Name</dt>
-                            <dd class="mt-1 font-semibold text-slate-900">{{ member.name }}</dd>
+                    <div class="lg:col-span-9 divide-y divide-slate-200/80">
+                        <div class="px-6 py-4 flex items-center gap-4">
+                            <UserAvatar :src="member.avatar_url" :name="member.name" size="lg" />
+                            <div>
+                                <div class="text-base font-bold text-slate-900">{{ member.name }}</div>
+                                <div class="text-xs font-mono text-slate-500 mt-0.5">{{ member.member_code }}</div>
+                                <div class="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+                                    <span
+                                        class="px-2 py-0.5 rounded border font-medium"
+                                        :class="
+                                            member.has_account
+                                                ? 'border-sky-200 bg-sky-50 text-sky-700'
+                                                : 'border-slate-200 bg-slate-100 text-slate-600'
+                                        "
+                                    >
+                                        {{ member.has_account ? 'Portal Account Linked' : 'Directory Only' }}
+                                    </span>
+                                    <span
+                                        v-if="member.has_account"
+                                        class="px-2 py-0.5 rounded border font-medium"
+                                        :class="
+                                            member.email_verified
+                                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                                : 'border-amber-200 bg-amber-50 text-amber-700'
+                                        "
+                                    >
+                                        {{ member.email_verified ? 'Email Verified' : 'Email Pending' }}
+                                    </span>
+                                </div>
+                            </div>
                         </div>
-                        <div class="px-6 py-3.5">
-                            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Member Code</dt>
-                            <dd class="mt-1 font-mono text-slate-700">{{ member.member_code }}</dd>
-                        </div>
-                        <div class="px-6 py-3.5">
-                            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Email &amp; Phone</dt>
-                            <dd class="mt-1 text-slate-700">{{ member.email }} · {{ member.phone || 'No phone on file' }}</dd>
-                        </div>
-                        <div class="px-6 py-3.5">
-                            <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Joined &amp; Address</dt>
-                            <dd class="mt-1 text-slate-700">{{ member.joined_at }} · {{ member.address || 'No address on file' }}</dd>
-                        </div>
-                    </dl>
+
+                        <dl class="divide-y divide-slate-200/80 text-sm grid grid-cols-1 md:grid-cols-2">
+                            <div class="px-6 py-3.5">
+                                <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Email &amp; Phone</dt>
+                                <dd class="mt-1 text-slate-700">{{ member.email }} · {{ member.phone || 'No phone on file' }}</dd>
+                            </div>
+                            <div class="px-6 py-3.5">
+                                <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Joined &amp; Address</dt>
+                                <dd class="mt-1 text-slate-700">{{ member.joined_at }} · {{ member.address || 'No address on file' }}</dd>
+                            </div>
+                        </dl>
+                    </div>
 
                     <div class="lg:col-span-3 border-t lg:border-t-0 lg:border-l border-slate-200/80 p-4 flex items-center justify-center bg-slate-50/40">
                         <QrCode

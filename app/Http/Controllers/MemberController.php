@@ -31,8 +31,9 @@ class MemberController extends Controller
         $status = (string) $request->string('status', 'all');
 
         $members = Member::query()
-            ->with('user:id,email,role,deactivated_at')
+            ->with('user:id,email,role,avatar,deactivated_at,email_verified_at')
             ->withCount([
+                'borrowings',
                 'borrowings as active_borrowings_count' => fn ($query) => $query->whereIn('status', [BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested]),
             ])
             ->when($search !== '', function ($query) use ($search): void {
@@ -60,8 +61,11 @@ class MemberController extends Controller
                 'address' => $member->address,
                 'status' => $member->status->value,
                 'joined_at' => $member->joined_at->toDateString(),
+                'total_borrowings_count' => $member->borrowings_count,
                 'active_borrowings_count' => $member->active_borrowings_count,
+                'avatar_url' => $member->user?->avatarUrl(),
                 'has_account' => $member->user !== null,
+                'email_verified' => $member->user?->email_verified_at !== null,
                 'is_admin_account' => $member->user?->isAdmin() ?? false,
                 'is_deactivated' => ($member->user?->isDeactivated() ?? false) || $member->status === MemberStatus::Deactivated,
             ]);
@@ -108,9 +112,12 @@ class MemberController extends Controller
                         });
                 });
             })
-            ->with(['borrowings' => function ($query): void {
-                $query->with('book:id,title,isbn')->latest('id');
-            }])
+            ->with([
+                'user:id,avatar',
+                'borrowings' => function ($query): void {
+                    $query->with('book:id,title,isbn')->latest('id');
+                },
+            ])
             ->withCount([
                 'borrowings',
                 'borrowings as active_borrowings_count' => fn ($q) => $q->whereIn('status', [BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested]),
@@ -152,6 +159,7 @@ class MemberController extends Controller
                     'name' => $member->name,
                     'email' => $member->email,
                     'phone' => $member->phone,
+                    'avatar_url' => $member->user?->avatarUrl(),
                     'status' => $member->status->value,
                     'total_loans' => $member->borrowings_count,
                     'active_loans' => $member->active_borrowings_count,
@@ -183,7 +191,7 @@ class MemberController extends Controller
      */
     public function show(Member $member): Response
     {
-        $member->load('user:id,email,role,deactivated_at');
+        $member->load('user:id,email,role,avatar,deactivated_at,email_verified_at');
 
         $borrowings = $member->borrowings()
             ->with('book:id,title,author,isbn,shelf_location')
@@ -220,7 +228,9 @@ class MemberController extends Controller
                 'address' => $member->address,
                 'status' => $member->status->value,
                 'joined_at' => $member->joined_at->toDateString(),
+                'avatar_url' => $member->user?->avatarUrl(),
                 'has_account' => $member->user !== null,
+                'email_verified' => $member->user?->email_verified_at !== null,
                 'is_admin_account' => $member->user?->isAdmin() ?? false,
                 'is_deactivated' => ($member->user?->isDeactivated() ?? false) || $member->status === MemberStatus::Deactivated,
             ],

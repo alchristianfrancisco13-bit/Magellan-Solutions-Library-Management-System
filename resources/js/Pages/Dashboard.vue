@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../Layouts/AppLayout.vue';
+import ImagePreviewModal from '../Components/ImagePreviewModal.vue';
 import { useCurrency } from '../composables/useCurrency';
 import magellanIcon from '../../images/magellan-icon.png';
 
@@ -90,6 +91,16 @@ const barHeight = (value) => {
 
 const confirmingReturnItem = ref(null);
 const declineReturnError = ref('');
+const modalImage = ref(null);
+
+const openProofPreviewModal = (item) => {
+    modalImage.value = {
+        src: item.return_proof_url,
+        title: 'Proof of Return Photo',
+        subtitle: `${item.book_title} · ${item.member_name}`,
+        notes: item.return_notes || '',
+    };
+};
 const rejectReturnForm = useForm({
     reason: '',
 });
@@ -789,14 +800,13 @@ const { formatCurrency } = useCurrency();
                     <div v-if="confirmingReturnItem.return_proof_url" class="space-y-1.5">
                         <div class="flex items-center justify-between">
                             <span class="text-xs font-semibold text-slate-700">Proof of Return Photo</span>
-                            <a
-                                :href="confirmingReturnItem.return_proof_url"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="text-[11px] font-semibold text-sky-700 hover:underline"
+                            <button
+                                type="button"
+                                class="text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                                @click="openProofPreviewModal(confirmingReturnItem)"
                             >
-                                Open Full Size
-                            </a>
+                                View Enlarged Photo
+                            </button>
                         </div>
                         <div class="rounded-lg border border-slate-200 bg-slate-50 p-2 flex items-center justify-center overflow-hidden">
                             <img
@@ -863,5 +873,13 @@ const { formatCurrency } = useCurrency();
                 </div>
             </div>
         </div>
+
+        <ImagePreviewModal
+            :src="modalImage?.src ?? null"
+            :title="modalImage?.title ?? 'Proof of Return Photo'"
+            :subtitle="modalImage?.subtitle ?? ''"
+            :notes="modalImage?.notes ?? ''"
+            @close="modalImage = null"
+        />
     </AppLayout>
 </template>

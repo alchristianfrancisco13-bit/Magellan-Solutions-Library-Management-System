@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
+import ImagePreviewModal from '../../Components/ImagePreviewModal.vue';
 import { useCurrency } from '../../composables/useCurrency';
 import { addDaysIso, todayIso } from '../../utils/date';
 
@@ -47,6 +48,16 @@ const showModal = ref(false);
 const reviewingBorrow = ref(null);
 const confirmingReturn = ref(null);
 const decliningRenewal = ref(null);
+const modalImage = ref(null);
+
+const openProofImageModal = (item) => {
+    modalImage.value = {
+        src: item.return_proof_url,
+        title: 'Client Proof of Return',
+        subtitle: `${item.book_title} · ${item.member_name}`,
+        notes: item.return_notes || '',
+    };
+};
 const declineBorrowError = ref('');
 const declineReturnError = ref('');
 const declineRenewalError = ref('');
@@ -365,17 +376,16 @@ const { formatCurrency } = useCurrency();
                                         <span class="font-semibold">Decline reason:</span> "{{ item.decline_reason }}"
                                     </div>
                                     <div v-if="item.return_proof_url" class="mt-1.5 flex items-center gap-2">
-                                        <a
-                                            :href="item.return_proof_url"
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-700 hover:underline"
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                                            @click="openProofImageModal(item)"
                                         >
                                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Zm10.5-11.25h.008v.008h-.008V8.25Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" />
                                             </svg>
                                             <span>View Return Proof</span>
-                                        </a>
+                                        </button>
                                     </div>
                                 </td>
                                 <td class="px-5 py-3.5">
@@ -768,15 +778,14 @@ const { formatCurrency } = useCurrency();
                     <div class="space-y-2">
                         <div class="flex items-center justify-between">
                             <span class="text-xs font-semibold text-slate-700">Client Proof of Return</span>
-                            <a
+                            <button
                                 v-if="confirmingReturn.return_proof_url"
-                                :href="confirmingReturn.return_proof_url"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="text-[11px] font-semibold text-sky-700 hover:underline"
+                                type="button"
+                                class="text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                                @click="openProofImageModal(confirmingReturn)"
                             >
-                                Open Full Size
-                            </a>
+                                View Enlarged Photo
+                            </button>
                         </div>
 
                         <div
@@ -912,5 +921,13 @@ const { formatCurrency } = useCurrency();
                 </form>
             </div>
         </div>
+
+        <ImagePreviewModal
+            :src="modalImage?.src ?? null"
+            :title="modalImage?.title ?? 'Client Proof of Return'"
+            :subtitle="modalImage?.subtitle ?? ''"
+            :notes="modalImage?.notes ?? ''"
+            @close="modalImage = null"
+        />
     </AppLayout>
 </template>

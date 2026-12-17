@@ -4,6 +4,8 @@ import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
 import MemberAccountModals from '../../Components/MemberAccountModals.vue';
+import UserAvatar from '../../Components/UserAvatar.vue';
+import QrCode from '../../Components/QrCode.vue';
 
 const props = defineProps({
     members: {
@@ -21,6 +23,7 @@ const status = ref(props.filters.status ?? 'all');
 
 const showModal = ref(false);
 const editingMember = ref(null);
+const profileMember = ref(null);
 const passwordMember = ref(null);
 const activationMember = ref(null);
 const deletingMember = ref(null);
@@ -92,6 +95,10 @@ const submitForm = () => {
             },
         });
     }
+};
+
+const openProfileModal = (member) => {
+    profileMember.value = member;
 };
 
 const openPasswordModal = (member) => {
@@ -193,17 +200,58 @@ const openDeleteModal = (member) => {
                         <tbody class="divide-y divide-slate-200">
                             <tr v-for="member in members.data" :key="member.id" class="hover:bg-slate-50/80">
                                 <td class="px-4 py-3">
-                                    <Link
-                                        :href="`/members/${member.id}`"
-                                        class="font-medium text-slate-900 hover:text-sky-700 hover:underline underline-offset-4"
-                                    >
-                                        {{ member.name }}
-                                    </Link>
-                                    <div class="font-mono text-xs text-slate-500">{{ member.member_code }}</div>
+                                    <div class="flex items-center gap-3">
+                                        <button
+                                            type="button"
+                                            title="View Member Profile"
+                                            class="shrink-0 rounded-full hover:ring-2 hover:ring-sky-500/40 transition-all cursor-pointer"
+                                            @click="openProfileModal(member)"
+                                        >
+                                            <UserAvatar :src="member.avatar_url" :name="member.name" size="md" />
+                                        </button>
+
+                                        <div class="min-w-0">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <Link
+                                                    :href="`/members/${member.id}`"
+                                                    class="font-medium text-slate-900 hover:text-sky-700 hover:underline underline-offset-4"
+                                                >
+                                                    {{ member.name }}
+                                                </Link>
+                                                <button
+                                                    type="button"
+                                                    class="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 text-[10px] font-semibold uppercase tracking-wide text-slate-600 hover:bg-sky-50 hover:text-sky-700 hover:border-sky-200 transition-colors cursor-pointer"
+                                                    @click="openProfileModal(member)"
+                                                >
+                                                    Profile
+                                                </button>
+                                            </div>
+                                            <div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                                                <span class="font-mono">{{ member.member_code }}</span>
+                                                <span
+                                                    v-if="member.has_account"
+                                                    class="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.2 rounded bg-sky-50 text-sky-700 border border-sky-200/80"
+                                                >
+                                                    Portal Account
+                                                </span>
+                                                <span
+                                                    v-else
+                                                    class="inline-flex items-center text-[10px] font-medium px-1.5 py-0.2 rounded bg-slate-100 text-slate-500"
+                                                >
+                                                    Directory Only
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </td>
                                 <td class="px-4 py-3">
                                     <div class="text-slate-700">{{ member.email }}</div>
-                                    <div class="text-xs text-slate-500">{{ member.phone || 'No phone on file' }}</div>
+                                    <div class="text-xs text-slate-500">
+                                        {{ member.phone || 'No phone on file' }}
+                                    </div>
+                                    <div class="text-xs text-slate-400 truncate max-w-[240px]" :title="member.address || ''">
+                                        {{ member.address || 'No address on file' }}
+                                    </div>
                                 </td>
                                 <td class="px-4 py-3 text-slate-600 tabular-nums">{{ member.joined_at }}</td>
                                 <td class="px-4 py-3 text-slate-700 tabular-nums">{{ member.active_borrowings_count }}</td>
@@ -463,6 +511,147 @@ const openDeleteModal = (member) => {
                         </button>
                     </div>
                 </form>
+            </div>
+        </div>
+
+        <div
+            v-if="profileMember"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] p-4"
+        >
+            <div class="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-2xl w-full overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                    <div>
+                        <h2 class="text-base font-semibold text-slate-900">Member Profile</h2>
+                        <p class="text-xs text-slate-500 mt-0.5">
+                            Patron identity, contact information, and account standing
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        class="text-slate-500 hover:text-slate-800 text-xs font-semibold uppercase tracking-wide cursor-pointer"
+                        @click="profileMember = null"
+                    >
+                        Close
+                    </button>
+                </div>
+
+                <div class="p-6 space-y-5">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200">
+                        <div class="flex items-center gap-4">
+                            <UserAvatar :src="profileMember.avatar_url" :name="profileMember.name" size="lg" />
+                            <div>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h3 class="text-lg font-bold text-slate-900">{{ profileMember.name }}</h3>
+                                    <span
+                                        class="inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-semibold capitalize"
+                                        :class="
+                                            profileMember.status === 'active'
+                                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                                : profileMember.status === 'suspended'
+                                                    ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                                    : 'border-rose-200 bg-rose-50 text-rose-800'
+                                        "
+                                    >
+                                        {{ profileMember.status }}
+                                    </span>
+                                </div>
+                                <div class="text-xs font-mono text-slate-500 mt-1">
+                                    {{ profileMember.member_code }} · Joined {{ profileMember.joined_at }}
+                                </div>
+                                <div class="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+                                    <span
+                                        class="px-2 py-0.5 rounded border font-medium"
+                                        :class="
+                                            profileMember.has_account
+                                                ? 'border-sky-200 bg-sky-50 text-sky-700'
+                                                : 'border-slate-200 bg-slate-100 text-slate-600'
+                                        "
+                                    >
+                                        {{ profileMember.has_account ? 'Registered Portal Account' : 'No Portal Login Linked' }}
+                                    </span>
+                                    <span
+                                        v-if="profileMember.has_account"
+                                        class="px-2 py-0.5 rounded border font-medium"
+                                        :class="
+                                            profileMember.email_verified
+                                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                                : 'border-amber-200 bg-amber-50 text-amber-700'
+                                        "
+                                    >
+                                        {{ profileMember.email_verified ? 'Email Verified' : 'Email Pending' }}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="shrink-0 self-start sm:self-center">
+                            <QrCode
+                                :value="profileMember.member_code"
+                                :size="84"
+                                :label="profileMember.member_code"
+                                :download-name="`member-${profileMember.member_code}-qr.png`"
+                            />
+                        </div>
+                    </div>
+
+                    <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                        <div class="rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3">
+                            <dt class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Email Address</dt>
+                            <dd class="mt-1 font-medium text-slate-900 break-all">{{ profileMember.email }}</dd>
+                        </div>
+                        <div class="rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3">
+                            <dt class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Phone Number</dt>
+                            <dd class="mt-1 font-medium text-slate-900">{{ profileMember.phone || 'Not provided' }}</dd>
+                        </div>
+                        <div class="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3">
+                            <dt class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Address</dt>
+                            <dd class="mt-1 font-medium text-slate-900">{{ profileMember.address || 'Not provided' }}</dd>
+                        </div>
+                        <div class="rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3">
+                            <dt class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Active Loans</dt>
+                            <dd class="mt-1 text-lg font-bold text-sky-700 tabular-nums">{{ profileMember.active_borrowings_count }}</dd>
+                        </div>
+                        <div class="rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3">
+                            <dt class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Total Loan History</dt>
+                            <dd class="mt-1 text-lg font-bold text-slate-900 tabular-nums">{{ profileMember.total_borrowings_count ?? 0 }}</dd>
+                        </div>
+                    </dl>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200">
+                        <div class="flex flex-wrap gap-2">
+                            <template v-if="!profileMember.is_admin_account">
+                                <button
+                                    type="button"
+                                    class="px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 cursor-pointer"
+                                    @click="openPasswordModal(profileMember); profileMember = null"
+                                >
+                                    Change Password
+                                </button>
+                                <button
+                                    type="button"
+                                    class="px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer"
+                                    :class="
+                                        profileMember.is_deactivated
+                                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                            : 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100'
+                                    "
+                                    @click="openActivationModal(profileMember); profileMember = null"
+                                >
+                                    {{ profileMember.is_deactivated ? 'Reactivate Account' : 'Deactivate Account' }}
+                                </button>
+                            </template>
+                        </div>
+
+                        <div class="flex items-center gap-2">
+                            <Link
+                                :href="`/members/${profileMember.id}`"
+                                class="px-4 py-2 rounded-lg bg-[#0B1324] text-white text-xs font-semibold hover:bg-slate-800 transition-colors"
+                            >
+                                View Borrowing History
+                            </Link>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 

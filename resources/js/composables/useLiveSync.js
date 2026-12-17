@@ -61,7 +61,7 @@ const isPageBusy = () => {
         return false;
     }
 
-    if (document.querySelector('main .fixed.inset-0.z-50')) {
+    if (document.querySelector('main .fixed.inset-0.z-50, main [data-modal-open]')) {
         return true;
     }
 

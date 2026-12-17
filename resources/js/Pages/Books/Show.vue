@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref } from 'vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import QrCode from '../../Components/QrCode.vue';
+import ImagePreviewModal from '../../Components/ImagePreviewModal.vue';
 import { useCurrency } from '../../composables/useCurrency';
 
 const props = defineProps({
@@ -35,6 +36,16 @@ const props = defineProps({
 const showEditModal = ref(false);
 const previewUrl = ref(null);
 const fileInput = ref(null);
+const modalImage = ref(null);
+
+const openProofModal = (item) => {
+    modalImage.value = {
+        src: item.return_proof_url,
+        title: 'Proof of Return Photo',
+        subtitle: `${item.member_name} · ${props.book.title}`,
+        notes: item.return_notes || '',
+    };
+};
 
 const form = useForm({
     category_id: props.book.category_id ?? '',
@@ -388,15 +399,14 @@ const { formatCurrency } = useCurrency();
                                     </span>
                                 </td>
                                 <td class="px-4 py-3 text-right whitespace-nowrap space-x-2">
-                                    <a
+                                    <button
                                         v-if="item.return_proof_url"
-                                        :href="item.return_proof_url"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        class="text-xs font-semibold text-sky-700 hover:underline"
+                                        type="button"
+                                        class="text-xs font-semibold text-sky-700 hover:underline cursor-pointer"
+                                        @click="openProofModal(item)"
                                     >
                                         View Proof
-                                    </a>
+                                    </button>
                                     <button
                                         v-if="item.status === 'pending'"
                                         type="button"
@@ -637,5 +647,13 @@ const { formatCurrency } = useCurrency();
                 </form>
             </div>
         </div>
+
+        <ImagePreviewModal
+            :src="modalImage?.src ?? null"
+            :title="modalImage?.title ?? 'Proof of Return Photo'"
+            :subtitle="modalImage?.subtitle ?? ''"
+            :notes="modalImage?.notes ?? ''"
+            @close="modalImage = null"
+        />
     </AppLayout>
 </template>

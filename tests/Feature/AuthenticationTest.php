@@ -9,6 +9,7 @@ use App\Models\LoginCode;
 use App\Models\Member;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Mail;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -179,5 +180,67 @@ class AuthenticationTest extends TestCase
 
         $this->assertGuest();
         $this->assertSame(0, LoginCode::where('user_id', $client->id)->count());
+    }
+
+    public function test_keep_me_signed_in_issues_remember_cookie_for_admin_and_client(): void
+    {
+        Mail::fake();
+
+        $admin = User::factory()->admin()->create([
+            'email' => 'remember.admin@example.com',
+            'password' => 'password',
+            'remember_token' => null,
+        ]);
+
+        $adminUnchecked = $this->post('/login', [
+            'email' => $admin->email,
+            'password' => 'password',
+            'remember' => false,
+        ]);
+        $adminUnchecked->assertRedirect('/');
+        $adminUnchecked->assertCookieMissing(Auth::getRecallerName());
+
+        $this->post('/logout')->assertRedirect('/login');
+
+        $adminChecked = $this->post('/login', [
+            'email' => $admin->email,
+            'password' => 'password',
+            'remember' => true,
+        ]);
+        $adminChecked->assertRedirect('/');
+        $adminChecked->assertCookie(Auth::getRecallerName());
+        $this->assertNotNull($admin->fresh()->remember_token);
+
+        $this->post('/logout')->assertRedirect('/login');
+
+        $client = User::factory()->create([
+            'email' => 'remember.client@example.com',
+            'password' => 'password',
+            'remember_token' => null,
+        ]);
+
+        $this->post('/login', [
+            'email' => $client->email,
+            'password' => 'password',
+            'remember' => true,
+        ])->assertRedirect('/login/code');
+
+        $sentCode = '';
+        Mail::assertSent(LoginCodeMail::class, function (LoginCodeMail $mail) use ($client, &$sentCode): bool {
+            if ($mail->hasTo($client->email)) {
+                $sentCode = $mail->code;
+
+                return true;
+            }
+
+            return false;
+        });
+
+        $clientVerified = $this->post('/login/code', [
+            'code' => $sentCode,
+        ]);
+        $clientVerified->assertRedirect('/client');
+        $clientVerified->assertCookie(Auth::getRecallerName());
+        $this->assertNotNull($client->fresh()->remember_token);
     }
 }
