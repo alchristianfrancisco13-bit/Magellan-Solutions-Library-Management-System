@@ -23,6 +23,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -787,13 +788,23 @@ class ClientPortalController extends Controller
             return back()->with('error', 'This overdue fine has already been settled.');
         }
 
+        $isCashPayment = $request->string('payment_method')->toString() === 'Cash';
+
         $validated = $request->validate([
             'payment_method' => ['required', 'string', 'in:Cash,GCash,Card,Bank Transfer'],
             'reference_number' => ['nullable', 'string', 'max:128'],
-            'payment_receipt_image' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+            'payment_receipt_image' => [
+                Rule::requiredIf(! $isCashPayment),
+                'nullable',
+                'image',
+                'mimes:jpg,jpeg,png,webp',
+                'max:4096',
+            ],
         ]);
 
-        $proofPath = $request->file('payment_receipt_image')->store('receipts', 'public');
+        $proofPath = $request->hasFile('payment_receipt_image')
+            ? $request->file('payment_receipt_image')->store('receipts', 'public')
+            : null;
         $reference = trim((string) ($validated['reference_number'] ?? ''));
 
         DB::transaction(function () use ($borrowing, $validated, $proofPath, $reference): void {
@@ -816,17 +827,24 @@ class ClientPortalController extends Controller
         $borrowing->load('book:id,title');
         $bookTitle = $borrowing->book?->title ?? $borrowing->book_title ?? 'Book';
         $amountText = LibrarySetting::formatMoney((float) $borrowing->fine_amount);
+        $hasProof = $proofPath !== null;
 
         if ($user) {
             $user->notify(new LibraryActivityNotification(
                 type: 'fine_payment_submitted',
-                title: 'Fine Payment Receipt Submitted',
-                message: sprintf(
-                    'Your %s payment receipt (%s) for "%s" has been submitted and is pending administrator verification.',
-                    $validated['payment_method'],
-                    $amountText,
-                    $bookTitle,
-                ),
+                title: $hasProof ? 'Fine Payment Receipt Submitted' : 'Cash Fine Payment Pending',
+                message: $hasProof
+                    ? sprintf(
+                        'Your %s payment receipt (%s) for "%s" has been submitted and is pending administrator verification.',
+                        $validated['payment_method'],
+                        $amountText,
+                        $bookTitle,
+                    )
+                    : sprintf(
+                        'Your Cash payment notice (%s) for "%s" has been submitted. Please settle at the library desk for administrator verification.',
+                        $amountText,
+                        $bookTitle,
+                    ),
                 actionUrl: '/client/fines?status=pending_verification',
                 borrowingId: $borrowing->id,
             ));
@@ -835,20 +853,33 @@ class ClientPortalController extends Controller
         $admins = User::where('role', UserRole::Admin)->get();
         Notification::send($admins, new LibraryActivityNotification(
             type: 'fine_payment_submitted',
-            title: 'Fine Receipt Pending Verification',
-            message: sprintf(
-                '%s (%s) uploaded a %s payment receipt (%s) for "%s".',
-                $member->name,
-                $member->member_code,
-                $validated['payment_method'],
-                $amountText,
-                $bookTitle,
-            ),
+            title: $hasProof ? 'Fine Receipt Pending Verification' : 'Cash Payment Pending Verification',
+            message: $hasProof
+                ? sprintf(
+                    '%s (%s) uploaded a %s payment receipt (%s) for "%s".',
+                    $member->name,
+                    $member->member_code,
+                    $validated['payment_method'],
+                    $amountText,
+                    $bookTitle,
+                )
+                : sprintf(
+                    '%s (%s) selected Cash payment (%s) for "%s". Confirm once paid at the library desk.',
+                    $member->name,
+                    $member->member_code,
+                    $amountText,
+                    $bookTitle,
+                ),
             actionUrl: '/fines?status=pending_verification',
             borrowingId: $borrowing->id,
         ));
 
-        return back()->with('success', 'Payment receipt uploaded. Administrator will verify and issue your official PDF receipt.');
+        return back()->with(
+            'success',
+            $hasProof
+                ? 'Payment receipt uploaded. Administrator will verify and issue your official PDF receipt.'
+                : 'Cash payment submitted. Please pay at the library desk so an administrator can confirm and issue your official PDF receipt.',
+        );
     }
 
     /**

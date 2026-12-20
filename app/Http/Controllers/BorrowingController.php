@@ -93,6 +93,7 @@ class BorrowingController extends Controller
                 'fine_paid' => $borrowing->isFinePaid(),
                 'fine_paid_at' => $borrowing->fine_paid_at?->format('Y-m-d h:i A'),
                 'fine_payment_method' => $borrowing->fine_payment_method,
+                'fine_payment_pending' => $borrowing->isFinePaymentPending(),
                 'fine_receipt_number' => $borrowing->fine_receipt_number,
                 'estimated_fine' => in_array($borrowing->status, [BorrowingStatus::Borrowed, BorrowingStatus::ReturnRequested], true)
                     ? $borrowing->calculateFine()
@@ -1027,7 +1028,15 @@ class BorrowingController extends Controller
             return back()->with('error', 'This fine has already been marked as paid.');
         }
 
-        $paymentMethod = trim((string) ($validated['payment_method'] ?? $borrowing->fine_payment_method ?? 'Cash'));
+        if (! $borrowing->isFinePaymentPending()) {
+            return back()->with('error', 'Client must submit a payment before this fine can be marked as paid.');
+        }
+
+        $clientPaymentMethod = trim((string) ($borrowing->fine_payment_method ?? ''));
+        $requestedPaymentMethod = trim((string) ($validated['payment_method'] ?? ''));
+        $paymentMethod = $clientPaymentMethod !== ''
+            ? $clientPaymentMethod
+            : ($requestedPaymentMethod !== '' ? $requestedPaymentMethod : 'Cash');
         $receiptNumber = sprintf('RCPT-%s-%04d', now()->format('Ymd'), $borrowing->id);
         $paidAt = now();
 
@@ -1103,6 +1112,7 @@ class BorrowingController extends Controller
         }
 
         $reason = trim((string) ($validated['reason'] ?? ''));
+        $hadProof = (bool) $borrowing->fine_payment_proof_image;
 
         DB::transaction(function () use ($borrowing, $reason): void {
             if ($borrowing->fine_payment_proof_image) {
@@ -1125,13 +1135,19 @@ class BorrowingController extends Controller
         $clientUser = $borrowing->member?->user;
 
         if ($clientUser) {
-            $message = $reason !== ''
-                ? sprintf('Your payment receipt for "%s" was declined. Reason: %s', $bookTitle, $reason)
-                : sprintf('Your payment receipt for "%s" was declined by the administrator. Please upload a valid receipt.', $bookTitle);
+            if ($hadProof) {
+                $message = $reason !== ''
+                    ? sprintf('Your payment receipt for "%s" was declined. Reason: %s', $bookTitle, $reason)
+                    : sprintf('Your payment receipt for "%s" was declined by the administrator. Please upload a valid receipt.', $bookTitle);
+            } else {
+                $message = $reason !== ''
+                    ? sprintf('Your Cash payment submission for "%s" was declined. Reason: %s', $bookTitle, $reason)
+                    : sprintf('Your Cash payment submission for "%s" was declined by the administrator. Please settle your fine at the library desk.', $bookTitle);
+            }
 
             $clientUser->notify(new LibraryActivityNotification(
                 type: 'fine_payment_rejected',
-                title: 'Payment Receipt Declined',
+                title: $hadProof ? 'Payment Receipt Declined' : 'Cash Payment Declined',
                 message: $message,
                 actionUrl: '/client/fines?status=unpaid',
                 borrowingId: $borrowing->id,
@@ -1145,14 +1161,18 @@ class BorrowingController extends Controller
             subjectId: $borrowing->id,
             subjectLabel: $bookTitle,
             description: sprintf(
-                'Declined fine payment receipt for "%s" (%s)%s.',
+                'Declined fine payment%s for "%s" (%s)%s.',
+                $hadProof ? ' receipt' : '',
                 $bookTitle,
                 $borrowing->member?->name ?? $borrowing->member_name ?? 'Member',
                 $reason !== '' ? ': '.$reason : '',
             ),
         );
 
-        return back()->with('success', 'Payment receipt declined. Client has been notified.');
+        return back()->with(
+            'success',
+            $hadProof ? 'Payment receipt declined. Client has been notified.' : 'Cash payment declined. Client has been notified.',
+        );
     }
 
     /**

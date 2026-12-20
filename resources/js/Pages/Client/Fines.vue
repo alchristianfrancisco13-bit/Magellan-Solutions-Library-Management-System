@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
@@ -40,6 +40,8 @@ const payForm = useForm({
     reference_number: '',
     payment_receipt_image: null,
 });
+
+const isCashPayment = computed(() => payForm.payment_method === 'Cash');
 
 const clearReceiptPreview = () => {
     if (receiptPreviewUrl.value) {
@@ -237,7 +239,7 @@ const { formatCurrency } = useCurrency();
                                         v-if="item.fine_decline_reason && !item.fine_paid"
                                         class="mt-1.5 text-xs text-rose-800 dark:text-rose-200 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-400/35 rounded px-2.5 py-1 inline-block break-words max-w-xs"
                                     >
-                                        <span class="font-semibold">Receipt Declined:</span> "{{ item.fine_decline_reason }}"
+                                        <span class="font-semibold">Payment Declined:</span> "{{ item.fine_decline_reason }}"
                                     </div>
                                 </td>
                                 <td class="px-5 py-3.5 text-slate-600 tabular-nums text-xs">{{ item.due_at }}</td>
@@ -281,6 +283,9 @@ const { formatCurrency } = useCurrency();
                                         >
                                             View Uploaded Receipt
                                         </button>
+                                        <div v-else class="text-[11px] text-slate-500">
+                                            Pay at library desk for confirmation
+                                        </div>
                                     </div>
                                     <span
                                         v-else-if="item.status === 'borrowed' || item.status === 'return_requested'"
@@ -317,7 +322,7 @@ const { formatCurrency } = useCurrency();
                                         class="inline-flex items-center px-3 py-1.5 rounded-md border border-amber-200 bg-amber-50 text-amber-800 text-xs font-semibold hover:bg-amber-100 cursor-pointer transition-colors"
                                         @click="openPayModal(item)"
                                     >
-                                        Update Receipt
+                                        {{ item.fine_payment_proof_url ? 'Update Receipt' : 'Update Payment' }}
                                     </button>
                                     <button
                                         v-else-if="item.status === 'returned'"
@@ -325,7 +330,7 @@ const { formatCurrency } = useCurrency();
                                         class="inline-flex items-center px-3 py-1.5 rounded-md bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 cursor-pointer transition-colors"
                                         @click="openPayModal(item)"
                                     >
-                                        Pay &amp; Upload Receipt
+                                        Pay Fine
                                     </button>
                                     <Link
                                         v-else-if="item.status === 'borrowed'"
@@ -365,7 +370,9 @@ const { formatCurrency } = useCurrency();
         >
             <div class="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
                 <div class="px-6 py-4 border-b border-slate-200/80 bg-slate-50/70 flex items-center justify-between">
-                    <h2 class="text-base font-semibold text-slate-900">Pay Overdue Fine &amp; Upload Receipt</h2>
+                    <h2 class="text-base font-semibold text-slate-900">
+                        {{ isCashPayment ? 'Pay Overdue Fine (Cash)' : 'Pay Overdue Fine & Upload Receipt' }}
+                    </h2>
                     <button
                         type="button"
                         class="text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
@@ -390,8 +397,16 @@ const { formatCurrency } = useCurrency();
                         v-if="payingItem.fine_decline_reason"
                         class="rounded-lg border border-rose-200 bg-rose-50/80 dark:bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-800 dark:text-rose-200"
                     >
-                        <span class="font-semibold">Previous payment receipt declined:</span>
-                        "{{ payingItem.fine_decline_reason }}". Please upload a valid receipt photo.
+                        <span class="font-semibold">Previous payment declined:</span>
+                        "{{ payingItem.fine_decline_reason }}".
+                        {{ isCashPayment ? 'Please confirm or settle your fine at the library desk.' : 'Please upload a valid receipt photo.' }}
+                    </div>
+
+                    <div
+                        v-if="isCashPayment"
+                        class="rounded-lg border border-sky-200 bg-sky-50/80 px-3.5 py-2.5 text-xs text-slate-700"
+                    >
+                        No receipt photo is needed for <span class="font-semibold text-slate-900">Cash</span>. Submit this notice, then pay at the library desk for administrator confirmation.
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -420,7 +435,7 @@ const { formatCurrency } = useCurrency();
                             <input
                                 v-model="payForm.reference_number"
                                 type="text"
-                                placeholder="e.g. GCASH-902184"
+                                :placeholder="isCashPayment ? 'Optional desk/OR note' : 'e.g. GCASH-902184'"
                                 class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                             />
                             <div v-if="payForm.errors.reference_number" class="text-xs text-rose-700 mt-1">
@@ -431,13 +446,17 @@ const { formatCurrency } = useCurrency();
 
                     <div class="space-y-2">
                         <label class="block text-xs font-semibold text-slate-700">
-                            Payment Receipt Screenshot / Photo * (JPG, PNG, WEBP up to 4MB)
+                            {{
+                                isCashPayment
+                                    ? 'Payment Receipt Photo (Optional for Cash · JPG, PNG, WEBP up to 4MB)'
+                                    : 'Payment Receipt Screenshot / Photo * (JPG, PNG, WEBP up to 4MB)'
+                            }}
                         </label>
                         <input
                             ref="receiptFileInput"
                             type="file"
                             accept="image/png,image/jpeg,image/webp"
-                            required
+                            :required="!isCashPayment"
                             class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border file:border-slate-300 file:text-xs file:font-semibold file:bg-white file:text-slate-700 hover:file:bg-slate-50 cursor-pointer"
                             @change="handleReceiptFileChange"
                         />
@@ -467,10 +486,18 @@ const { formatCurrency } = useCurrency();
                         </button>
                         <button
                             type="submit"
-                            :disabled="payForm.processing || !payForm.payment_receipt_image"
+                            :disabled="payForm.processing || (!isCashPayment && !payForm.payment_receipt_image)"
                             class="px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
                         >
-                            {{ payForm.processing ? 'Uploading Receipt...' : 'Submit Payment Receipt' }}
+                            {{
+                                payForm.processing
+                                    ? isCashPayment && !payForm.payment_receipt_image
+                                        ? 'Submitting...'
+                                        : 'Uploading Receipt...'
+                                    : isCashPayment && !payForm.payment_receipt_image
+                                      ? 'Submit Cash Payment'
+                                      : 'Submit Payment Receipt'
+                            }}
                         </button>
                     </div>
                 </form>

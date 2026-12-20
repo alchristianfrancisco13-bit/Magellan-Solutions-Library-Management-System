@@ -35,9 +35,7 @@ const openReceiptImageModal = (item) => {
         notes: item.fine_payment_reference ? `Reference #: ${item.fine_payment_reference}` : '',
     };
 };
-const payForm = useForm({
-    payment_method: 'Cash',
-});
+const payForm = useForm({});
 const rejectPaymentForm = useForm({
     reason: '',
 });
@@ -63,7 +61,6 @@ const openPayModal = (item) => {
     rejectPaymentForm.reset();
     rejectPaymentForm.clearErrors();
     payingItem.value = item;
-    payForm.payment_method = item.fine_payment_method || 'Cash';
 };
 
 const submitMarkPaid = () => {
@@ -255,7 +252,7 @@ const { formatCurrency } = useCurrency();
                                     </div>
                                     <div v-else-if="item.fine_payment_pending" class="space-y-0.5">
                                         <span class="inline-flex items-center px-2.5 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-800 font-semibold">
-                                            Receipt Submitted · {{ item.fine_payment_method }}
+                                            {{ item.fine_payment_proof_url ? 'Receipt Submitted' : 'Payment Pending' }} · {{ item.fine_payment_method }}
                                         </span>
                                         <div v-if="item.fine_payment_reference" class="font-mono text-[11px] text-slate-500">
                                             Ref: {{ item.fine_payment_reference }}
@@ -268,6 +265,9 @@ const { formatCurrency } = useCurrency();
                                         >
                                             View Uploaded Receipt
                                         </button>
+                                        <div v-else class="text-[11px] text-slate-500">
+                                            Pay at desk (no receipt image)
+                                        </div>
                                     </div>
                                     <span
                                         v-else-if="item.status !== 'returned'"
@@ -306,16 +306,14 @@ const { formatCurrency } = useCurrency();
                                         class="px-3 py-1.5 rounded-md bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 cursor-pointer"
                                         @click="openPayModal(item)"
                                     >
-                                        Review Receipt
+                                        {{ item.fine_payment_proof_url ? 'Review Receipt' : 'Verify Cash Payment' }}
                                     </button>
-                                    <button
+                                    <span
                                         v-else-if="item.status === 'returned'"
-                                        type="button"
-                                        class="px-3 py-1.5 rounded-md bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 cursor-pointer"
-                                        @click="openPayModal(item)"
+                                        class="text-xs font-medium text-slate-500"
                                     >
-                                        Mark Paid
-                                    </button>
+                                        Awaiting Client Payment
+                                    </span>
                                     <Link
                                         v-else
                                         href="/borrowings"
@@ -345,7 +343,13 @@ const { formatCurrency } = useCurrency();
             <div class="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
                 <div class="px-6 py-4 border-b border-slate-200/80 bg-slate-50/70 flex items-center justify-between">
                     <h2 class="text-base font-semibold text-slate-900">
-                        {{ payingItem.fine_payment_pending ? 'Verify Client Payment Receipt' : 'Record Fine Payment' }}
+                        {{
+                            payingItem.fine_payment_pending
+                                ? payingItem.fine_payment_proof_url
+                                    ? 'Verify Client Payment Receipt'
+                                    : 'Verify Cash Fine Payment'
+                                : 'Record Fine Payment'
+                        }}
                     </h2>
                     <button
                         type="button"
@@ -389,24 +393,30 @@ const { formatCurrency } = useCurrency();
                         </div>
                     </div>
 
+                    <div v-else-if="payingItem.fine_payment_pending" class="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
+                        Client selected <span class="font-semibold">{{ payingItem.fine_payment_method }}</span> payment at the library desk (no receipt photo required). Confirm once payment is received.
+                        <div v-if="payingItem.fine_payment_reference" class="mt-1 text-slate-700">
+                            Note / Ref: <span class="font-mono font-semibold">{{ payingItem.fine_payment_reference }}</span>
+                        </div>
+                    </div>
+
                     <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">
-                            Payment Method *
-                        </label>
-                        <select
-                            v-model="payForm.payment_method"
-                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                        >
-                            <option value="Cash">Cash</option>
-                            <option value="GCash">GCash</option>
-                            <option value="Card">Card</option>
-                            <option value="Bank Transfer">Bank Transfer</option>
-                        </select>
+                        <div class="text-xs font-semibold text-slate-700 mb-1">
+                            Client Payment Method
+                        </div>
+                        <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 flex items-center justify-between gap-2 text-sm">
+                            <span class="font-semibold text-slate-900">
+                                {{ payingItem.fine_payment_method || 'Cash (Desk Payment)' }}
+                            </span>
+                            <span class="text-[11px] font-medium text-slate-500">
+                                {{ payingItem.fine_payment_method ? 'Submitted by client' : 'No portal submission yet' }}
+                            </span>
+                        </div>
                     </div>
 
                     <div v-if="payingItem.fine_payment_pending">
                         <label class="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Decline Reason (required if declining receipt — shown to client)
+                            Decline Reason (required if declining payment — shown to client)
                         </label>
                         <input
                             v-model="rejectPaymentForm.reason"
@@ -427,7 +437,7 @@ const { formatCurrency } = useCurrency();
                             class="px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
                             @click="submitRejectPayment"
                         >
-                            Decline Receipt
+                            {{ payingItem.fine_payment_proof_url ? 'Decline Receipt' : 'Decline Payment' }}
                         </button>
                         <div class="flex gap-2 ml-auto">
                             <button
@@ -439,7 +449,7 @@ const { formatCurrency } = useCurrency();
                             </button>
                             <button
                                 type="submit"
-                                :disabled="payForm.processing || rejectPaymentForm.processing"
+                                :disabled="payForm.processing || rejectPaymentForm.processing || !payingItem.fine_payment_pending"
                                 class="px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
                             >
                                 Confirm Payment &amp; Issue Receipt

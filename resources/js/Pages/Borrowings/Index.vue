@@ -248,7 +248,7 @@ const submitRejectRenewal = () => {
 };
 
 const markPaidQuick = (id) => {
-    router.patch(`/borrowings/${id}/pay-fine`, { payment_method: 'Cash' }, { preserveScroll: true });
+    router.patch(`/borrowings/${id}/pay-fine`, {}, { preserveScroll: true });
 };
 
 const { formatCurrency } = useCurrency();
@@ -457,6 +457,9 @@ const { formatCurrency } = useCurrency();
                                     </div>
                                     <div v-if="item.status === 'returned' && item.fine_amount > 0" class="text-[10px] mt-0.5">
                                         <span v-if="item.fine_paid" class="text-emerald-700 font-semibold">Paid</span>
+                                        <span v-else-if="item.fine_payment_pending" class="text-amber-700 font-semibold">
+                                            Pending ({{ item.fine_payment_method }})
+                                        </span>
                                         <span v-else class="text-rose-700 font-semibold">Unpaid</span>
                                     </div>
                                 </td>
@@ -510,13 +513,16 @@ const { formatCurrency } = useCurrency();
                                             Receipt PDF
                                         </a>
                                         <button
-                                            v-else
+                                            v-else-if="item.fine_payment_pending"
                                             type="button"
                                             class="px-2.5 py-1 rounded-md bg-emerald-700 text-white text-xs font-medium hover:bg-emerald-800 cursor-pointer"
                                             @click="markPaidQuick(item.id)"
                                         >
                                             Mark Paid
                                         </button>
+                                        <span v-else class="text-xs text-slate-500">
+                                            Awaiting Payment
+                                        </span>
                                     </template>
                                     <span v-else class="text-xs text-slate-400">Confirmed</span>
                                 </td>

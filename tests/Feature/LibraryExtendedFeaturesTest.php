@@ -386,6 +386,7 @@ class LibraryExtendedFeaturesTest extends TestCase
     public function test_borrow_limit_and_unpaid_fines_block_new_borrowings_until_paid(): void
     {
         Notification::fake();
+        Storage::fake('public');
 
         $admin = User::factory()->admin()->create();
         $client = User::factory()->create();
@@ -412,9 +413,25 @@ class LibraryExtendedFeaturesTest extends TestCase
 
         $this->assertSame(1, Borrowing::count());
 
-        // Admin marks fine paid and downloads receipt PDF
+        // Admin cannot mark fine paid before client submits a payment
         $this->actingAs($admin)
-            ->patch('/borrowings/'.$returnedFineLoan->id.'/pay-fine', ['payment_method' => 'GCash'])
+            ->patch('/borrowings/'.$returnedFineLoan->id.'/pay-fine')
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->assertFalse($returnedFineLoan->fresh()->isFinePaid());
+
+        // Client submits GCash payment first, then admin confirms paid and downloads receipt PDF
+        $this->actingAs($client)
+            ->post('/client/fines/'.$returnedFineLoan->id.'/pay', [
+                'payment_method' => 'GCash',
+                'payment_receipt_image' => UploadedFile::fake()->image('gcash.png'),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->actingAs($admin)
+            ->patch('/borrowings/'.$returnedFineLoan->id.'/pay-fine')
             ->assertRedirect()
             ->assertSessionHas('success');
 
@@ -569,6 +586,147 @@ class LibraryExtendedFeaturesTest extends TestCase
         $pdfResponse = $this->actingAs($client)->get('/borrowings/'.$fineLoan->id.'/receipt');
         $pdfResponse->assertStatus(200);
         $pdfResponse->assertHeader('content-type', 'application/pdf');
+    }
+
+    public function test_client_can_submit_cash_fine_payment_without_receipt_image_and_admin_can_verify_or_decline(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $client = User::factory()->create();
+        $member = Member::factory()->create(['user_id' => $client->id]);
+
+        $book = Book::factory()->create(['title' => 'Clean Architecture']);
+
+        $fineLoan = Borrowing::factory()->create([
+            'book_id' => $book->id,
+            'member_id' => $member->id,
+            'borrowed_at' => now()->subDays(12)->toDateString(),
+            'due_at' => now()->subDays(3)->toDateString(),
+            'returned_at' => now()->toDateString(),
+            'status' => BorrowingStatus::Returned,
+            'fine_amount' => 300.00,
+            'fine_paid_at' => null,
+        ]);
+
+        // Non-cash methods still require a receipt photo
+        $this->actingAs($client)
+            ->post('/client/fines/'.$fineLoan->id.'/pay', [
+                'payment_method' => 'Bank Transfer',
+            ])
+            ->assertSessionHasErrors('payment_receipt_image');
+
+        // Cash payment succeeds without uploading a receipt photo
+        $this->actingAs($client)
+            ->post('/client/fines/'.$fineLoan->id.'/pay', [
+                'payment_method' => 'Cash',
+                'reference_number' => 'Will pay at front desk',
+                'payment_receipt_image' => null,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $fineLoan->refresh();
+        $this->assertSame('Cash', $fineLoan->fine_payment_method);
+        $this->assertSame('Will pay at front desk', $fineLoan->fine_payment_reference);
+        $this->assertNull($fineLoan->fine_payment_proof_image);
+        $this->assertTrue($fineLoan->isFinePaymentPending());
+
+        // Admin sees pending cash payment without proof URL
+        $this->actingAs($admin)
+            ->get('/fines?status=pending_verification')
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->where('summary.pendingVerificationCount', 1)
+                ->where('fines.data.0.fine_payment_method', 'Cash')
+                ->where('fines.data.0.fine_payment_proof_url', null)
+            );
+
+        // Admin can decline unpaid cash submission if not yet settled
+        $this->actingAs($admin)
+            ->patch('/borrowings/'.$fineLoan->id.'/reject-fine-payment', [
+                'reason' => 'No cash payment received at desk yet.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $fineLoan->refresh();
+        $this->assertFalse($fineLoan->isFinePaymentPending());
+        $this->assertSame('No cash payment received at desk yet.', $fineLoan->fine_decline_reason);
+
+        // Admin still cannot mark fine paid while no active client payment is pending
+        $this->actingAs($admin)
+            ->patch('/borrowings/'.$fineLoan->id.'/pay-fine')
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->assertFalse($fineLoan->fresh()->isFinePaid());
+
+        // Client submits Cash notice again (without payment_receipt_image key)
+        $this->actingAs($client)
+            ->post('/client/fines/'.$fineLoan->id.'/pay', [
+                'payment_method' => 'Cash',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $fineLoan->refresh();
+        $this->assertNull($fineLoan->fine_decline_reason);
+        $this->assertTrue($fineLoan->isFinePaymentPending());
+
+        // Admin confirms Cash payment without selecting a method -> receipt issued
+        $this->actingAs($admin)
+            ->patch('/borrowings/'.$fineLoan->id.'/pay-fine')
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $fineLoan->refresh();
+        $this->assertTrue($fineLoan->isFinePaid());
+        $this->assertSame('Cash', $fineLoan->fine_payment_method);
+        $this->assertNotNull($fineLoan->fine_receipt_number);
+
+        $pdfResponse = $this->actingAs($client)->get('/borrowings/'.$fineLoan->id.'/receipt');
+        $pdfResponse->assertStatus(200);
+        $pdfResponse->assertHeader('content-type', 'application/pdf');
+    }
+
+    public function test_admin_confirmation_preserves_client_submitted_payment_method(): void
+    {
+        Storage::fake('public');
+
+        $admin = User::factory()->admin()->create();
+        $client = User::factory()->create();
+        $member = Member::factory()->create(['user_id' => $client->id]);
+        $book = Book::factory()->create(['title' => 'Refactoring']);
+
+        $gcashLoan = Borrowing::factory()->create([
+            'book_id' => $book->id,
+            'member_id' => $member->id,
+            'borrowed_at' => now()->subDays(10)->toDateString(),
+            'due_at' => now()->subDays(2)->toDateString(),
+            'returned_at' => now()->toDateString(),
+            'status' => BorrowingStatus::Returned,
+            'fine_amount' => 200.00,
+            'fine_paid_at' => null,
+        ]);
+
+        $this->actingAs($client)
+            ->post('/client/fines/'.$gcashLoan->id.'/pay', [
+                'payment_method' => 'GCash',
+                'reference_number' => 'GCASH-555666',
+                'payment_receipt_image' => UploadedFile::fake()->image('gcash.png'),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->actingAs($admin)
+            ->patch('/borrowings/'.$gcashLoan->id.'/pay-fine', [
+                'payment_method' => 'Cash',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $gcashLoan->refresh();
+        $this->assertTrue($gcashLoan->isFinePaid());
+        $this->assertSame('GCash', $gcashLoan->fine_payment_method);
     }
 
     public function test_admin_actions_record_activity_logs_and_page_renders(): void
