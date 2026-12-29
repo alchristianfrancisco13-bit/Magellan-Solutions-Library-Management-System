@@ -9,6 +9,7 @@ use App\Models\Borrowing;
 use App\Models\Category;
 use App\Models\LibrarySetting;
 use App\Models\Member;
+use App\Services\ReportSpreadsheetService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
@@ -73,30 +74,46 @@ class ReportController extends Controller
     }
 
     /**
-     * Stream the currently filtered admin report as an Excel-compatible CSV file.
+     * Export the currently filtered admin report as a styled Excel (.xlsx) workbook (or CSV via ?format=csv).
      */
-    public function csv(Request $request): StreamedResponse
+    public function csv(Request $request, ReportSpreadsheetService $spreadsheets): HttpResponse|StreamedResponse
     {
         $report = $this->buildReportData($request);
-        $filename = sprintf('magellan-%s-report-%s.csv', $report['type'], now()->format('Y-m-d'));
 
-        return response()->stream(function () use ($report): void {
-            $output = fopen('php://output', 'w');
-            if ($output === false) {
-                return;
-            }
+        if (strtolower((string) $request->query('format', 'xlsx')) === 'csv') {
+            $filename = sprintf('magellan-%s-report-%s.csv', $report['type'], now()->format('Y-m-d'));
 
-            fwrite($output, "\xEF\xBB\xBF");
-            fputcsv($output, $report['columns']);
+            return response()->stream(function () use ($report): void {
+                $output = fopen('php://output', 'w');
+                if ($output === false) {
+                    return;
+                }
 
-            foreach ($report['rows'] as $row) {
-                fputcsv($output, $row['cells']);
-            }
+                fwrite($output, "\xEF\xBB\xBF");
+                fputcsv($output, $report['columns']);
 
-            fclose($output);
-        }, 200, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
+                foreach ($report['rows'] as $row) {
+                    fputcsv($output, $row['cells']);
+                }
+
+                fclose($output);
+            }, 200, [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+            ]);
+        }
+
+        $filename = sprintf('magellan-%s-report-%s.xlsx', $report['type'], now()->format('Y-m-d'));
+        $binary = $spreadsheets->generateReportBinary(
+            report: $report,
+            generatedBy: $request->user()?->name ?? 'Administrator',
+            generatedAt: now()->format('M d, Y h:i A'),
+        );
+
+        return response($binary, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate',
         ]);
     }
 

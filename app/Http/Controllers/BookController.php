@@ -11,14 +11,17 @@ use App\Models\Book;
 use App\Models\BookReview;
 use App\Models\Borrowing;
 use App\Models\Category;
+use App\Services\BookImportSpreadsheetService;
 use App\Services\DueDateReminderService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BookController extends Controller
@@ -298,76 +301,76 @@ class BookController extends Controller
     }
 
     /**
-     * Download a starter CSV template for bulk book imports.
+     * Download a styled Excel (.xlsx) template (or CSV via ?format=csv) for bulk book imports.
      */
-    public function importTemplate(): StreamedResponse
+    public function importTemplate(Request $request, BookImportSpreadsheetService $spreadsheets): HttpResponse|StreamedResponse
     {
-        $headers = [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="books-import-template.csv"',
-        ];
+        if (strtolower((string) $request->query('format', 'xlsx')) === 'csv') {
+            $headers = [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                'Content-Disposition' => 'attachment; filename="books-import-template.csv"',
+            ];
 
-        return response()->stream(function (): void {
-            $output = fopen('php://output', 'w');
-            if ($output === false) {
-                return;
-            }
+            return response()->stream(function (): void {
+                $output = fopen('php://output', 'w');
+                if ($output === false) {
+                    return;
+                }
 
-            fwrite($output, "\xEF\xBB\xBF");
-            fputcsv($output, ['isbn', 'title', 'author', 'category', 'publisher', 'published_year', 'shelf_location', 'total_copies', 'description']);
-            fputcsv($output, ['9780134494166', 'Clean Architecture', 'Robert C. Martin', 'Computer Science', 'Pearson', '2017', 'CS-205', '4', 'A craftsman guide to software structure and design.']);
-            fclose($output);
-        }, 200, $headers);
+                fwrite($output, "\xEF\xBB\xBF");
+                fputcsv($output, BookImportSpreadsheetService::COLUMNS);
+                fputcsv($output, ['9780134494166', 'Clean Architecture', 'Robert C. Martin', 'Computer Science', 'Pearson', '2017', 'CS-205', '4', 'A craftsman guide to software structure and design.']);
+                fclose($output);
+            }, 200, $headers);
+        }
+
+        return response($spreadsheets->generateTemplateBinary(), 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="books-import-template.xlsx"',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate',
+        ]);
     }
 
     /**
-     * Bulk import books from a CSV upload.
+     * Bulk import books from an Excel (.xlsx) or CSV upload.
      */
-    public function importCsv(Request $request): RedirectResponse
+    public function importCsv(Request $request, BookImportSpreadsheetService $spreadsheets): RedirectResponse
     {
         $request->validate([
-            'file' => ['required', 'file', 'mimes:csv,txt', 'max:2048'],
+            'file' => ['required', 'file', 'mimes:xlsx,csv,txt', 'max:5120'],
         ]);
 
-        $path = $request->file('file')?->getRealPath();
-        if (! $path || ($handle = fopen($path, 'r')) === false) {
-            return back()->with('error', 'Could not read the uploaded CSV file.');
+        $uploadedFile = $request->file('file');
+        $path = $uploadedFile?->getRealPath();
+        if (! $uploadedFile || ! $path) {
+            return back()->with('error', 'Could not read the uploaded spreadsheet file.');
         }
 
-        $headerRow = fgetcsv($handle);
-        if (! is_array($headerRow)) {
-            fclose($handle);
-
-            return back()->with('error', 'The uploaded CSV file is empty.');
+        try {
+            $parsed = $spreadsheets->parseUploadedFile(
+                $path,
+                strtolower($uploadedFile->getClientOriginalExtension()),
+            );
+        } catch (RuntimeException $exception) {
+            return back()->with('error', $exception->getMessage());
         }
 
-        $headers = array_map(
-            fn (?string $col): string => strtolower(trim((string) preg_replace('/^\xEF\xBB\xBF/', '', (string) $col))),
-            $headerRow,
-        );
+        $headers = $parsed['headers'];
+        if ($headers === []) {
+            return back()->with('error', 'The uploaded file is empty.');
+        }
 
         foreach (['isbn', 'title', 'author'] as $requiredColumn) {
             if (! in_array($requiredColumn, $headers, true)) {
-                fclose($handle);
-
-                return back()->with('error', sprintf('Missing required CSV column "%s".', $requiredColumn));
+                return back()->with('error', sprintf('Missing required column "%s".', $requiredColumn));
             }
         }
 
         $imported = 0;
         $skipped = 0;
 
-        DB::transaction(function () use ($handle, $headers, &$imported, &$skipped): void {
-            while (($row = fgetcsv($handle)) !== false) {
-                if ($row === [null] || count(array_filter($row, fn (?string $v): bool => trim((string) $v) !== '')) === 0) {
-                    continue;
-                }
-
-                $assoc = [];
-                foreach ($headers as $index => $col) {
-                    $assoc[$col] = trim((string) ($row[$index] ?? ''));
-                }
-
+        DB::transaction(function () use ($parsed, &$imported, &$skipped): void {
+            foreach ($parsed['rows'] as $assoc) {
                 $isbn = $assoc['isbn'] ?? '';
                 $title = $assoc['title'] ?? '';
                 $author = $assoc['author'] ?? '';
@@ -408,15 +411,13 @@ class BookController extends Controller
             }
         });
 
-        fclose($handle);
-
         ActivityLog::record(
             actor: $request->user(),
             action: 'imported',
             subjectType: 'Book',
             subjectId: null,
-            subjectLabel: 'Bulk CSV Import',
-            description: sprintf('Imported %d books via CSV (%d skipped).', $imported, $skipped),
+            subjectLabel: 'Bulk Spreadsheet Import',
+            description: sprintf('Imported %d books via spreadsheet (%d skipped).', $imported, $skipped),
             metadata: ['imported' => $imported, 'skipped' => $skipped],
         );
 

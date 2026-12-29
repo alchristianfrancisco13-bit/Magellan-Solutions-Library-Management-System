@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch } from 'vue';
 import { useForm } from '@inertiajs/vue3';
+import HoldToDeleteButton from './HoldToDeleteButton.vue';
 
 const props = defineProps({
     passwordMember: {
@@ -269,14 +270,12 @@ const submitDeleteAccount = () => {
                     >
                         Cancel
                     </button>
-                    <button
-                        type="button"
+                    <HoldToDeleteButton
+                        label="Hold to delete account"
+                        holding-label="Keep holding..."
                         :disabled="actionForm.processing"
-                        class="px-4 py-2 rounded-lg bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
-                        @click="submitDeleteAccount"
-                    >
-                        Delete Account
-                    </button>
+                        @confirm="submitDeleteAccount"
+                    />
                 </div>
             </div>
         </div>

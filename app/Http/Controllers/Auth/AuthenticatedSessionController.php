@@ -6,6 +6,8 @@ use App\Enums\MemberStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Mail\LoginCodeMail;
+use App\Models\Book;
+use App\Models\Category;
 use App\Models\LoginCode;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
@@ -32,7 +34,30 @@ class AuthenticatedSessionController extends Controller
      */
     public function create(): Response
     {
-        return Inertia::render('Auth/Login');
+        $featuredBooks = Book::query()
+            ->with('category:id,name')
+            ->orderBy('title')
+            ->limit(6)
+            ->get()
+            ->map(fn (Book $book): array => [
+                'id' => $book->id,
+                'title' => $book->title,
+                'author' => $book->author,
+                'category_name' => $book->category?->name,
+                'available_copies' => $book->available_copies,
+                'total_copies' => $book->total_copies,
+                'cover_image_url' => $book->coverImageUrl(),
+            ]);
+
+        return Inertia::render('Auth/Login', [
+            'featuredBooks' => $featuredBooks,
+            'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
+            'stats' => [
+                'titles' => Book::count(),
+                'copies' => (int) Book::sum('total_copies'),
+                'categories' => Category::count(),
+            ],
+        ]);
     }
 
     /**

@@ -4,6 +4,7 @@ import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
 import ImagePreviewModal from '../../Components/ImagePreviewModal.vue';
+import GlideTabBar from '../../Components/GlideTabBar.vue';
 import { useCurrency } from '../../composables/useCurrency';
 
 const props = defineProps({
@@ -139,43 +140,33 @@ const { formatCurrency } = useCurrency();
                     <div class="mt-2">
                         <a
                             href="/reports/pdf?type=overdue"
-                            class="inline-flex items-center px-3.5 py-2 rounded-lg bg-[#0B1324] text-white text-xs font-semibold hover:bg-slate-800 transition-colors"
+                            class="btn-pill-dark inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold"
                         >
-                            Download PDF Report
+                            <span>Download PDF Report</span>
+                            <svg class="btn-icon-ne w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M7 17 17 7m0 0H8m9 0v9" />
+                            </svg>
                         </a>
                     </div>
                 </div>
             </div>
 
             <div class="bg-white rounded-xl border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div class="flex flex-wrap gap-1.5">
-                    <button
-                        v-for="tab in [
-                            { label: 'All Fines', value: 'all' },
-                            {
-                                label:
-                                    summary.pendingVerificationCount > 0
-                                        ? `Pending Verification (${summary.pendingVerificationCount})`
-                                        : 'Pending Verification',
-                                value: 'pending_verification',
-                            },
-                            { label: 'Unpaid (Returned)', value: 'unpaid' },
-                            { label: 'Paid History', value: 'paid' },
-                            { label: 'Accruing Overdue', value: 'accruing' },
-                        ]"
-                        :key="tab.value"
-                        type="button"
-                        class="px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors border"
-                        :class="
-                            status === tab.value
-                                ? 'bg-[#0B1324] border-[#0B1324] text-white'
-                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                        "
-                        @click="setStatus(tab.value)"
-                    >
-                        {{ tab.label }}
-                    </button>
-                </div>
+                <GlideTabBar
+                    :model-value="status"
+                    :tabs="[
+                        { label: 'All Fines', value: 'all' },
+                        {
+                            label: 'Pending Verification',
+                            value: 'pending_verification',
+                            count: summary.pendingVerificationCount,
+                        },
+                        { label: 'Unpaid (Returned)', value: 'unpaid' },
+                        { label: 'Paid History', value: 'paid' },
+                        { label: 'Accruing Overdue', value: 'accruing' },
+                    ]"
+                    @update:model-value="setStatus"
+                />
 
                 <form class="flex gap-2 w-full lg:w-80" @submit.prevent="applyFilters">
                     <input
@@ -288,9 +279,12 @@ const { formatCurrency } = useCurrency();
                                             :href="`/borrowings/${item.id}/receipt?disposition=inline`"
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            class="inline-flex px-3 py-1.5 rounded-md border border-sky-200 bg-sky-50 text-sky-800 text-xs font-semibold hover:bg-sky-100"
+                                            class="btn-pill-soft inline-flex items-center gap-1 px-3 py-1.5 border border-sky-200 bg-sky-50 text-sky-800 text-xs font-semibold hover:bg-sky-100"
                                         >
-                                            Receipt PDF
+                                            <span>Receipt PDF</span>
+                                            <svg class="btn-icon-ne w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M7 17 17 7m0 0H8m9 0v9" />
+                                            </svg>
                                         </a>
                                         <button
                                             type="button"

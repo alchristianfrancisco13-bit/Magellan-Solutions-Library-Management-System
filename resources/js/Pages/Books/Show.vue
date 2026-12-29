@@ -4,6 +4,7 @@ import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import QrCode from '../../Components/QrCode.vue';
 import ImagePreviewModal from '../../Components/ImagePreviewModal.vue';
+import HoldToDeleteButton from '../../Components/HoldToDeleteButton.vue';
 import { useCurrency } from '../../composables/useCurrency';
 
 const props = defineProps({
@@ -127,10 +128,6 @@ const submitEdit = () => {
 };
 
 const deleteBook = () => {
-    if (!window.confirm(`Delete "${props.book.title}" from the catalog?`)) {
-        return;
-    }
-
     router.delete(`/books/${props.book.id}`);
 };
 
@@ -178,13 +175,11 @@ const { formatCurrency } = useCurrency();
                     >
                         Edit Book
                     </button>
-                    <button
-                        type="button"
-                        class="px-4 py-2 rounded-md border border-rose-200 bg-rose-50 text-rose-800 text-xs font-semibold uppercase tracking-wide hover:bg-rose-100 cursor-pointer"
-                        @click="deleteBook"
-                    >
-                        Delete Book
-                    </button>
+                    <HoldToDeleteButton
+                        label="Hold to delete"
+                        holding-label="Keep holding..."
+                        @confirm="deleteBook"
+                    />
                 </div>
             </div>
 

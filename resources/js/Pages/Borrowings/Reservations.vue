@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
+import GlideTabBar from '../../Components/GlideTabBar.vue';
 
 const props = defineProps({
     reservations: {
@@ -75,28 +76,17 @@ const cancelReservation = (id) => {
             </div>
 
             <div class="bg-white rounded-xl border border-slate-200/90 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div class="flex flex-wrap gap-1.5">
-                    <button
-                        v-for="tab in [
-                            { label: 'All', value: 'all' },
-                            { label: 'Waiting', value: 'waiting' },
-                            { label: 'Notified', value: 'notified' },
-                            { label: 'Fulfilled', value: 'fulfilled' },
-                            { label: 'Cancelled', value: 'cancelled' },
-                        ]"
-                        :key="tab.value"
-                        type="button"
-                        class="px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors border"
-                        :class="
-                            status === tab.value
-                                ? 'bg-[#0B1324] border-[#0B1324] text-white'
-                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                        "
-                        @click="setStatus(tab.value)"
-                    >
-                        {{ tab.label }}
-                    </button>
-                </div>
+                <GlideTabBar
+                    :model-value="status"
+                    :tabs="[
+                        { label: 'All', value: 'all' },
+                        { label: 'Waiting', value: 'waiting' },
+                        { label: 'Notified', value: 'notified' },
+                        { label: 'Fulfilled', value: 'fulfilled' },
+                        { label: 'Cancelled', value: 'cancelled' },
+                    ]"
+                    @update:model-value="setStatus"
+                />
 
                 <form class="flex gap-2 w-full lg:w-72" @submit.prevent="applyFilters">
                     <input

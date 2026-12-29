@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Enums\MemberStatus;
 use App\Enums\UserRole;
 use App\Mail\LoginCodeMail;
+use App\Models\Book;
+use App\Models\Category;
 use App\Models\LoginCode;
 use App\Models\Member;
 use App\Models\User;
@@ -24,6 +26,29 @@ class AuthenticationTest extends TestCase
         $this->get('/client')->assertRedirect('/login');
         $this->get('/books')->assertRedirect('/login');
         $this->get('/login/code')->assertRedirect('/login');
+    }
+
+    public function test_login_page_includes_public_catalog_preview_props(): void
+    {
+        $category = Category::factory()->create(['name' => 'Software Engineering']);
+        Book::factory()->create([
+            'category_id' => $category->id,
+            'title' => 'Clean Code',
+            'total_copies' => 5,
+            'available_copies' => 4,
+        ]);
+
+        $this->get('/login')
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('Auth/Login')
+                ->has('featuredBooks', 1)
+                ->where('featuredBooks.0.title', 'Clean Code')
+                ->has('categories', 1)
+                ->where('stats.titles', 1)
+                ->where('stats.copies', 5)
+                ->where('stats.categories', 1)
+            );
     }
 
     public function test_client_sign_up_and_two_step_email_login_code_flow(): void

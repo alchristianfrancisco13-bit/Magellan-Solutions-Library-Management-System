@@ -43,10 +43,6 @@ const submitForm = () => {
 };
 
 const deleteCategory = (category) => {
-    if (!window.confirm(`Delete category "${category.name}"? Books in this category will become uncategorized.`)) {
-        return;
-    }
-
     router.delete(`/categories/${category.id}`, { preserveScroll: true });
 };
 </script>

@@ -272,7 +272,40 @@ class LibraryCompleteFeaturesTest extends TestCase
 
         $templateResponse = $this->get('/books/import-template');
         $templateResponse->assertOk();
-        $this->assertStringContainsString('text/csv', (string) $templateResponse->headers->get('content-type'));
+        $this->assertStringContainsString(
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            (string) $templateResponse->headers->get('content-type'),
+        );
+
+        $xlsxBinary = $templateResponse->getContent();
+        $this->assertIsString($xlsxBinary);
+        $this->assertNotSame('', $xlsxBinary);
+
+        $tmpXlsx = tempnam(sys_get_temp_dir(), 'test_books_tpl_');
+        $this->assertNotFalse($tmpXlsx);
+        file_put_contents($tmpXlsx, $xlsxBinary);
+
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($tmpXlsx) === true);
+        $sheet1Xml = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $stylesXml = $zip->getFromName('xl/styles.xml');
+        $this->assertIsString($sheet1Xml);
+        $this->assertIsString($stylesXml);
+        $this->assertStringContainsString('Clean Architecture', $sheet1Xml);
+        $this->assertStringContainsString('9780134494166', $sheet1Xml);
+
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $entryName = $zip->getNameIndex($i);
+            $entryXml = $zip->getFromIndex($i);
+            $this->assertIsString($entryXml, "Failed reading zip entry {$entryName}");
+            $this->assertNotFalse(simplexml_load_string($entryXml), "Malformed XML in {$entryName}");
+        }
+        $zip->close();
+        @unlink($tmpXlsx);
+
+        $csvTemplateResponse = $this->get('/books/import-template?format=csv');
+        $csvTemplateResponse->assertOk();
+        $this->assertStringContainsString('text/csv', (string) $csvTemplateResponse->headers->get('content-type'));
 
         $csvContent = implode("\n", [
             'isbn,title,author,category,publisher,published_year,shelf_location,total_copies,description',
@@ -296,10 +329,66 @@ class LibraryCompleteFeaturesTest extends TestCase
 
         $this->assertSame(1, Book::where('isbn', '9780000000001')->count());
 
+        // Uploading the styled .xlsx template imports Clean Architecture (9780134494166) and skips existing Refactoring (9780134757599)
+        $xlsxFile = UploadedFile::fake()->createWithContent('books-import-template.xlsx', $xlsxBinary);
+
+        $this->post('/books/import', ['file' => $xlsxFile])
+            ->assertRedirect('/books')
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('books', [
+            'isbn' => '9780134494166',
+            'title' => 'Clean Architecture',
+            'author' => 'Robert C. Martin',
+            'published_year' => 2017,
+            'total_copies' => 4,
+            'available_copies' => 4,
+        ]);
+        $this->assertSame(1, Book::where('isbn', '9780134757599')->count());
+
         $exportResponse = $this->get('/reports/csv?type=inventory');
         $exportResponse->assertOk();
-        $this->assertStringContainsString('text/csv', (string) $exportResponse->headers->get('content-type'));
-        $streamed = $exportResponse->streamedContent();
+        $this->assertStringContainsString(
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            (string) $exportResponse->headers->get('content-type'),
+        );
+
+        $reportBinary = $exportResponse->getContent();
+        $this->assertIsString($reportBinary);
+        $this->assertNotSame('', $reportBinary);
+
+        $tmpReport = tempnam(sys_get_temp_dir(), 'test_report_xlsx_');
+        $this->assertNotFalse($tmpReport);
+        file_put_contents($tmpReport, $reportBinary);
+
+        $reportZip = new \ZipArchive;
+        $this->assertTrue($reportZip->open($tmpReport) === true);
+        $reportSheetXml = $reportZip->getFromName('xl/worksheets/sheet1.xml');
+        $this->assertIsString($reportSheetXml);
+        $this->assertStringContainsString('CATALOG INVENTORY REPORT', $reportSheetXml);
+        $this->assertStringContainsString('Refactoring', $reportSheetXml);
+        $this->assertStringContainsString('Existing Catalog Book', $reportSheetXml);
+
+        for ($i = 0; $i < $reportZip->numFiles; $i++) {
+            $entryName = $reportZip->getNameIndex($i);
+            $entryXml = $reportZip->getFromIndex($i);
+            $this->assertIsString($entryXml, "Failed reading zip entry {$entryName}");
+            $this->assertNotFalse(simplexml_load_string($entryXml), "Malformed XML in {$entryName}");
+        }
+        $reportZip->close();
+        @unlink($tmpReport);
+
+        $borrowingsExport = $this->get('/reports/csv?type=borrowings');
+        $borrowingsExport->assertOk();
+        $this->assertStringContainsString(
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            (string) $borrowingsExport->headers->get('content-type'),
+        );
+
+        $csvExportResponse = $this->get('/reports/csv?type=inventory&format=csv');
+        $csvExportResponse->assertOk();
+        $this->assertStringContainsString('text/csv', (string) $csvExportResponse->headers->get('content-type'));
+        $streamed = $csvExportResponse->streamedContent();
         $this->assertStringContainsString('Refactoring', $streamed);
         $this->assertStringContainsString('Existing Catalog Book', $streamed);
     }

@@ -4,6 +4,7 @@ import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
 import ImagePreviewModal from '../../Components/ImagePreviewModal.vue';
+import GlideTabBar from '../../Components/GlideTabBar.vue';
 import { useCurrency } from '../../composables/useCurrency';
 
 const props = defineProps({
@@ -179,34 +180,23 @@ const { formatCurrency } = useCurrency();
                 </Link>
             </div>
 
-            <div class="bg-white rounded-xl border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4 flex flex-wrap gap-1.5">
-                <button
-                    v-for="tab in [
+            <div class="bg-white rounded-xl border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4">
+                <GlideTabBar
+                    :model-value="status"
+                    :tabs="[
                         { label: 'All Fines', value: 'all' },
                         { label: 'Unpaid', value: 'unpaid' },
                         {
-                            label:
-                                summary.pendingVerificationCount > 0
-                                    ? `Pending Verification (${summary.pendingVerificationCount})`
-                                    : 'Pending Verification',
+                            label: 'Pending Verification',
                             value: 'pending_verification',
+                            count: summary.pendingVerificationCount,
                         },
                         { label: 'Paid', value: 'paid' },
                         { label: 'Accruing (Overdue)', value: 'accruing' },
                         { label: 'Recorded (Returned)', value: 'recorded' },
                     ]"
-                    :key="tab.value"
-                    type="button"
-                    class="px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors border"
-                    :class="
-                        status === tab.value
-                            ? 'bg-[#0B1324] border-[#0B1324] text-white'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                    "
-                    @click="setStatusFilter(tab.value)"
-                >
-                    {{ tab.label }}
-                </button>
+                    @update:model-value="setStatusFilter"
+                />
             </div>
 
             <div class="bg-white rounded-xl border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
@@ -312,9 +302,12 @@ const { formatCurrency } = useCurrency();
                                     <a
                                         v-if="item.fine_paid"
                                         :href="`/borrowings/${item.id}/receipt`"
-                                        class="inline-flex items-center px-3 py-1.5 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 transition-colors"
+                                        class="btn-pill-soft inline-flex items-center gap-1 px-3 py-1.5 border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100"
                                     >
-                                        Receipt PDF
+                                        <span>Receipt PDF</span>
+                                        <svg class="btn-icon-ne w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M7 17 17 7m0 0H8m9 0v9" />
+                                        </svg>
                                     </a>
                                     <button
                                         v-else-if="item.status === 'returned' && item.fine_payment_pending"
@@ -487,17 +480,29 @@ const { formatCurrency } = useCurrency();
                         <button
                             type="submit"
                             :disabled="payForm.processing || (!isCashPayment && !payForm.payment_receipt_image)"
-                            class="px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+                            class="btn-pill-dark inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                         >
-                            {{
-                                payForm.processing
-                                    ? isCashPayment && !payForm.payment_receipt_image
-                                        ? 'Submitting...'
-                                        : 'Uploading Receipt...'
-                                    : isCashPayment && !payForm.payment_receipt_image
-                                      ? 'Submit Cash Payment'
-                                      : 'Submit Payment Receipt'
-                            }}
+                            <span>
+                                {{
+                                    payForm.processing
+                                        ? isCashPayment && !payForm.payment_receipt_image
+                                            ? 'Submitting...'
+                                            : 'Uploading Receipt...'
+                                        : isCashPayment && !payForm.payment_receipt_image
+                                          ? 'Submit Cash Payment'
+                                          : 'Submit Payment Receipt'
+                                }}
+                            </span>
+                            <svg
+                                v-if="!isCashPayment || payForm.payment_receipt_image"
+                                class="btn-icon-up w-3.5 h-3.5"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                viewBox="0 0 24 24"
+                            >
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m0 0-5 5m5-5 5 5" />
+                            </svg>
                         </button>
                     </div>
                 </form>

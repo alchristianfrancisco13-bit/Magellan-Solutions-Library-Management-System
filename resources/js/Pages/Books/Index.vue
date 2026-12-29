@@ -167,10 +167,6 @@ const submitForm = () => {
 };
 
 const deleteBook = (book) => {
-    if (!window.confirm(`Delete "${book.title}" from the catalog?`)) {
-        return;
-    }
-
     router.delete(`/books/${book.id}`, { preserveScroll: true });
 };
 </script>
@@ -192,18 +188,18 @@ const deleteBook = (book) => {
                 <div class="flex flex-wrap items-center gap-2">
                     <button
                         type="button"
-                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50 cursor-pointer transition-colors"
+                        class="btn-pill-soft group inline-flex items-center gap-1.5 px-4 py-2 border border-slate-300 bg-white text-slate-800 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
                         @click="openImportModal"
                     >
-                        <svg class="w-3.5 h-3.5 text-sky-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5" />
+                        <span>Bulk Import Excel / CSV</span>
+                        <svg class="btn-icon-up w-3.5 h-3.5 text-slate-600 dark:text-slate-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m0 0-5 5m5-5 5 5" />
                         </svg>
-                        Bulk Import CSV
                     </button>
 
                     <Link
                         href="/books/create"
-                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0B1324] text-white text-xs font-medium hover:bg-slate-800 shadow-xs transition-colors"
+                        class="btn-pill-dark inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold"
                     >
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
@@ -550,7 +546,7 @@ const deleteBook = (book) => {
         >
             <div class="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
                 <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-                    <h2 class="text-base font-semibold text-slate-900">Bulk Import Books (CSV)</h2>
+                    <h2 class="text-base font-semibold text-slate-900">Bulk Import Books (Excel / CSV)</h2>
                     <button
                         type="button"
                         class="text-slate-500 hover:text-slate-800 text-xs font-semibold uppercase tracking-wide cursor-pointer"
@@ -563,27 +559,35 @@ const deleteBook = (book) => {
                 <form class="p-6 space-y-4" @submit.prevent="submitImport">
                     <div class="rounded-lg border border-sky-200 bg-sky-50/70 p-3.5 text-xs text-slate-700 space-y-2">
                         <p>
-                            Upload a CSV file to create new books or restock copies matching an existing ISBN.
+                            Upload a formatted Excel (<span class="font-semibold">.xlsx</span>) or CSV file to create new books. Existing ISBNs are automatically skipped.
                         </p>
                         <div class="font-mono text-[11px] text-slate-600 break-all">
-                            Columns: title, author, isbn, category, publisher, published_year, shelf_location, total_copies, description
+                            Columns: isbn, title, author, category, publisher, published_year, shelf_location, total_copies, description
                         </div>
-                        <a
-                            href="/books/import-template"
-                            class="inline-flex items-center gap-1.5 text-sky-700 font-semibold hover:underline"
-                        >
-                            Download Sample CSV Template
-                        </a>
+                        <div class="flex flex-wrap items-center gap-3 pt-0.5">
+                            <a
+                                href="/books/import-template"
+                                class="inline-flex items-center gap-1 text-sky-700 font-semibold hover:underline"
+                            >
+                                Download Styled Excel Template (.xlsx)
+                            </a>
+                            <a
+                                href="/books/import-template?format=csv"
+                                class="inline-flex items-center gap-1 text-slate-500 font-medium hover:text-slate-800 hover:underline"
+                            >
+                                CSV
+                            </a>
+                        </div>
                     </div>
 
                     <div>
                         <label class="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1.5">
-                            CSV File *
+                            Excel (.xlsx) or CSV File *
                         </label>
                         <input
                             ref="importFileInput"
                             type="file"
-                            accept=".csv,text/csv,.txt"
+                            accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.txt"
                             required
                             class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-md file:border file:border-slate-300 file:text-xs file:font-semibold file:bg-white file:text-slate-700 hover:file:bg-slate-50 cursor-pointer"
                             @change="handleImportFile"
@@ -596,7 +600,7 @@ const deleteBook = (book) => {
                     <div class="flex justify-end gap-2 pt-3 border-t border-slate-200">
                         <button
                             type="button"
-                            class="px-4 py-2 rounded-md border border-slate-300 bg-white text-xs font-semibold uppercase tracking-wide text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            class="btn-pill-soft px-4 py-2 border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                             @click="closeImportModal"
                         >
                             Cancel
@@ -604,9 +608,12 @@ const deleteBook = (book) => {
                         <button
                             type="submit"
                             :disabled="importForm.processing || !importForm.file"
-                            class="px-4 py-2 rounded-md bg-[#0B1324] text-white text-xs font-semibold uppercase tracking-wide hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                            class="btn-pill-dark inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                         >
-                            {{ importForm.processing ? 'Importing...' : 'Upload & Import' }}
+                            <span>{{ importForm.processing ? 'Importing...' : 'Upload & Import' }}</span>
+                            <svg class="btn-icon-up w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m0 0-5 5m5-5 5 5" />
+                            </svg>
                         </button>
                     </div>
                 </form>

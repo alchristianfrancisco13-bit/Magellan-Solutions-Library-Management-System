@@ -10,6 +10,8 @@ const activeToasts = ref([]);
 const toastTimers = new Map();
 let trackedUserId = null;
 
+export const isLiveSyncReloading = ref(false);
+
 const dismissToast = (id) => {
     const timer = toastTimers.get(id);
     if (timer) {
@@ -191,6 +193,7 @@ export function useLiveSync() {
         }
 
         isReloading = true;
+        isLiveSyncReloading.value = true;
         syncStatus.value = 'syncing';
 
         const options = {
@@ -206,6 +209,7 @@ export function useLiveSync() {
             },
             onFinish: () => {
                 isReloading = false;
+                isLiveSyncReloading.value = false;
                 if (destroyed) {
                     return;
                 }
@@ -404,6 +408,9 @@ export function useLiveSync() {
 
     onBeforeUnmount(() => {
         destroyed = true;
+        if (isReloading) {
+            isLiveSyncReloading.value = false;
+        }
 
         if (pollTimer) {
             clearTimeout(pollTimer);

@@ -4,6 +4,7 @@ import { Head, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
 import ImagePreviewModal from '../../Components/ImagePreviewModal.vue';
+import GlideTabBar from '../../Components/GlideTabBar.vue';
 import { useCurrency } from '../../composables/useCurrency';
 
 const props = defineProps({
@@ -210,9 +211,10 @@ const { formatCurrency } = useCurrency();
                 </div>
             </div>
 
-            <div class="bg-white rounded-xl border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4 flex flex-wrap gap-1.5">
-                <button
-                    v-for="tab in [
+            <div class="bg-white rounded-xl border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4">
+                <GlideTabBar
+                    :model-value="status"
+                    :tabs="[
                         { label: 'All', value: 'all' },
                         { label: 'Pending Approval', value: 'pending' },
                         { label: 'Borrowed', value: 'borrowed' },
@@ -223,18 +225,8 @@ const { formatCurrency } = useCurrency();
                         { label: 'Cancelled', value: 'cancelled' },
                         { label: 'Declined', value: 'rejected' },
                     ]"
-                    :key="tab.value"
-                    type="button"
-                    class="px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors border"
-                    :class="
-                        status === tab.value
-                            ? 'bg-[#0B1324] border-[#0B1324] text-white'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                    "
-                    @click="setStatusFilter(tab.value)"
-                >
-                    {{ tab.label }}
-                </button>
+                    @update:model-value="setStatusFilter"
+                />
             </div>
 
             <div class="bg-white rounded-xl border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
@@ -372,9 +364,12 @@ const { formatCurrency } = useCurrency();
                                     <a
                                         v-else-if="item.fine_paid && item.fine_receipt_number"
                                         :href="`/borrowings/${item.id}/receipt`"
-                                        class="inline-flex px-2.5 py-1 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-medium hover:bg-emerald-100"
+                                        class="btn-pill-soft inline-flex items-center gap-1 px-3 py-1 border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100"
                                     >
-                                        Receipt PDF
+                                        <span>Receipt PDF</span>
+                                        <svg class="btn-icon-ne w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M7 17 17 7m0 0H8m9 0v9" />
+                                        </svg>
                                     </a>
                                     <div
                                         v-else-if="item.status === 'pending'"

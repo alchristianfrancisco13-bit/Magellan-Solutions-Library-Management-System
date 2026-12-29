@@ -4,6 +4,7 @@ import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '../../Layouts/AppLayout.vue';
 import Pagination from '../../Components/Pagination.vue';
 import ImagePreviewModal from '../../Components/ImagePreviewModal.vue';
+import GlideTabBar from '../../Components/GlideTabBar.vue';
 import { useCurrency } from '../../composables/useCurrency';
 import { addDaysIso, todayIso } from '../../utils/date';
 
@@ -295,39 +296,21 @@ const { formatCurrency } = useCurrency();
             </div>
 
             <div class="bg-white rounded-xl border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div class="flex flex-wrap gap-1.5">
-                    <button
-                        v-for="tab in [
-                            { label: 'All', value: 'all' },
-                            { label: 'Pending Borrow', value: 'pending', count: pendingBorrowsCount },
-                            { label: 'Return Pending', value: 'return_requested', count: pendingReturnsCount },
-                            { label: 'Renewals', value: 'renewal_requested', count: pendingRenewalsCount },
-                            { label: 'Borrowed', value: 'borrowed' },
-                            { label: 'Overdue', value: 'overdue' },
-                            { label: 'Unpaid Fines', value: 'unpaid_fines' },
-                            { label: 'Returned', value: 'returned' },
-                            { label: 'Declined', value: 'rejected' },
-                        ]"
-                        :key="tab.value"
-                        type="button"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors border"
-                        :class="
-                            status === tab.value
-                                ? 'bg-[#0B1324] border-[#0B1324] text-white'
-                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                        "
-                        @click="setStatusFilter(tab.value)"
-                    >
-                        <span>{{ tab.label }}</span>
-                        <span
-                            v-if="tab.count > 0"
-                            class="px-1.5 py-0.2 rounded-full text-[10px] font-semibold tabular-nums"
-                            :class="status === tab.value ? 'bg-amber-400 text-slate-900' : 'bg-amber-100 text-amber-800'"
-                        >
-                            {{ tab.count }}
-                        </span>
-                    </button>
-                </div>
+                <GlideTabBar
+                    :model-value="status"
+                    :tabs="[
+                        { label: 'All', value: 'all' },
+                        { label: 'Pending Borrow', value: 'pending', count: pendingBorrowsCount },
+                        { label: 'Return Pending', value: 'return_requested', count: pendingReturnsCount },
+                        { label: 'Renewals', value: 'renewal_requested', count: pendingRenewalsCount },
+                        { label: 'Borrowed', value: 'borrowed' },
+                        { label: 'Overdue', value: 'overdue' },
+                        { label: 'Unpaid Fines', value: 'unpaid_fines' },
+                        { label: 'Returned', value: 'returned' },
+                        { label: 'Declined', value: 'rejected' },
+                    ]"
+                    @update:model-value="setStatusFilter"
+                />
 
                 <form class="flex gap-2 w-full lg:w-72" @submit.prevent="applyFilters">
                     <input
@@ -508,9 +491,12 @@ const { formatCurrency } = useCurrency();
                                             :href="`/borrowings/${item.id}/receipt?disposition=inline`"
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            class="inline-flex px-2.5 py-1 rounded-md border border-sky-200 bg-sky-50 text-sky-800 text-xs font-medium hover:bg-sky-100"
+                                            class="btn-pill-soft inline-flex items-center gap-1 px-3 py-1 border border-sky-200 bg-sky-50 text-sky-800 text-xs font-semibold hover:bg-sky-100"
                                         >
-                                            Receipt PDF
+                                            <span>Receipt PDF</span>
+                                            <svg class="btn-icon-ne w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M7 17 17 7m0 0H8m9 0v9" />
+                                            </svg>
                                         </a>
                                         <button
                                             v-else-if="item.fine_payment_pending"

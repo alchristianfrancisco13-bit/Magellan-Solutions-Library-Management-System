@@ -419,3 +419,60 @@ body::-webkit-scrollbar,
     height: 0;
     background: transparent;
 }
+
+.btn-pill-dark {
+    border-radius: 9999px;
+    background-color: #111318;
+    color: #ffffff;
+    border: 1px solid #111318;
+    box-shadow: 0 2px 8px rgba(17, 19, 24, 0.14);
+    transition: transform 140ms ease, background-color 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+}
+
+.btn-pill-dark:hover:not(:disabled) {
+    background-color: #1e2430;
+    border-color: #1e2430;
+    box-shadow: 0 4px 12px rgba(17, 19, 24, 0.2);
+}
+
+.btn-pill-dark:active:not(:disabled) {
+    transform: scale(0.97);
+}
+
+html.dark .btn-pill-dark {
+    background-color: #f8fafc;
+    border-color: #f8fafc;
+    color: #0f172a;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+html.dark .btn-pill-dark:hover:not(:disabled) {
+    background-color: #e2e8f0;
+    border-color: #e2e8f0;
+}
+
+.btn-pill-soft {
+    border-radius: 9999px;
+    transition: transform 140ms ease, background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.btn-pill-soft:active:not(:disabled) {
+    transform: scale(0.97);
+}
+
+.btn-icon-up,
+.btn-icon-ne {
+    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.btn-pill-dark:hover .btn-icon-up,
+.btn-pill-soft:hover .btn-icon-up,
+.group:hover .btn-icon-up {
+    transform: translateY(-2px);
+}
+
+.btn-pill-dark:hover .btn-icon-ne,
+.btn-pill-soft:hover .btn-icon-ne,
+.group:hover .btn-icon-ne {
+    transform: translate(2px, -2px);
+}
