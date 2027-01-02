@@ -35,8 +35,10 @@ class BorrowingController extends Controller
     /**
      * Display a paginated listing of borrowing records.
      */
-    public function index(Request $request): Response
+    public function index(Request $request, DueDateReminderService $reminderService): Response
     {
+        $reminderService->sendAll();
+
         $search = trim((string) $request->string('search'));
         $status = (string) $request->string('status', 'all');
         $today = now()->toDateString();
@@ -135,8 +137,10 @@ class BorrowingController extends Controller
     /**
      * Display the administrator fine payment tracking and receipt history page.
      */
-    public function fines(Request $request): Response
+    public function fines(Request $request, DueDateReminderService $reminderService): Response
     {
+        $reminderService->sendAll();
+
         $status = (string) $request->string('status', 'all');
         $search = trim((string) $request->string('search'));
         $today = now()->toDateString();

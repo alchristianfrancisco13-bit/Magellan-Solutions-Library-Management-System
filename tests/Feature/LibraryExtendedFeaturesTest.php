@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\BorrowingStatus;
 use App\Enums\ReservationStatus;
+use App\Mail\OverdueBookNoticeMail;
 use App\Models\ActivityLog;
 use App\Models\Book;
 use App\Models\BookReservation;
@@ -12,8 +13,10 @@ use App\Models\BookWishlist;
 use App\Models\Borrowing;
 use App\Models\Member;
 use App\Models\User;
+use App\Notifications\LibraryActivityNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -348,8 +351,13 @@ class LibraryExtendedFeaturesTest extends TestCase
 
     public function test_due_date_reminders_notify_for_due_soon_and_overdue_once_per_day(): void
     {
-        $client = User::factory()->create();
-        $member = Member::factory()->create(['user_id' => $client->id]);
+        Mail::fake();
+
+        $client = User::factory()->create(['email' => 'overdue.client@example.com']);
+        $member = Member::factory()->create([
+            'user_id' => $client->id,
+            'email' => 'directory.different@example.com',
+        ]);
 
         $dueSoonBook = Book::factory()->create(['title' => 'Due Tomorrow Book']);
         $overdueBook = Book::factory()->create(['title' => 'Overdue Book']);
@@ -378,9 +386,85 @@ class LibraryExtendedFeaturesTest extends TestCase
         $this->assertNotNull($overdueBorrowing->overdue_reminder_sent_at);
         $this->assertSame(2, $client->unreadNotifications()->count());
 
-        // Second run on the same day should not duplicate notifications
+        Mail::assertSent(OverdueBookNoticeMail::class, function (OverdueBookNoticeMail $mail): bool {
+            return $mail->hasTo('overdue.client@example.com')
+                && $mail->bookTitle === 'Overdue Book'
+                && $mail->overdueDays === 3;
+        });
+        Mail::assertSent(OverdueBookNoticeMail::class, 1);
+
+        // Second run on the same day should not duplicate notifications or emails
         $this->artisan('library:send-due-reminders')->assertExitCode(0);
         $this->assertSame(2, $client->unreadNotifications()->count());
+        Mail::assertSent(OverdueBookNoticeMail::class, 1);
+    }
+
+    public function test_overdue_borrowing_sends_branded_email_to_directory_only_member(): void
+    {
+        Mail::fake();
+
+        $admin = User::factory()->admin()->create();
+        $directoryMember = Member::factory()->create([
+            'user_id' => null,
+            'name' => 'Walk-in Patron',
+            'email' => 'walkin@example.com',
+        ]);
+        $book = Book::factory()->create([
+            'title' => 'Pragmatic Programmer',
+            'author' => 'Andrew Hunt',
+        ]);
+
+        $overdueBorrowing = Borrowing::factory()->create([
+            'book_id' => $book->id,
+            'member_id' => $directoryMember->id,
+            'borrowed_at' => now()->subDays(10)->toDateString(),
+            'due_at' => now()->subDays(2)->toDateString(),
+            'status' => BorrowingStatus::Borrowed,
+        ]);
+
+        // Visiting admin borrowings triggers overdue emails automatically
+        $this->actingAs($admin)->get('/borrowings')->assertOk();
+
+        $overdueBorrowing->refresh();
+        $this->assertNotNull($overdueBorrowing->overdue_reminder_sent_at);
+
+        Mail::assertSent(OverdueBookNoticeMail::class, function (OverdueBookNoticeMail $mail): bool {
+            $rendered = $mail->render();
+
+            return $mail->hasTo('walkin@example.com')
+                && $mail->recipientName === 'Walk-in Patron'
+                && $mail->bookTitle === 'Pragmatic Programmer'
+                && $mail->overdueDays === 2
+                && str_contains($rendered, 'Overdue Book Notice')
+                && str_contains($rendered, 'Pragmatic Programmer');
+        });
+        Mail::assertSent(OverdueBookNoticeMail::class, 1);
+
+        $activityMail = (new LibraryActivityNotification(
+            type: 'due_soon_reminder',
+            title: 'Book Due Soon',
+            message: 'Reminder: "Pragmatic Programmer" is due tomorrow.',
+            actionUrl: '/client/borrowings',
+            sendEmail: true,
+        ))->toMail($admin);
+
+        $activityHtml = view($activityMail->view, $activityMail->viewData)->render();
+        $this->assertStringContainsString('Book Due Soon', $activityHtml);
+        $this->assertStringContainsString('Magellan Solutions Library', $activityHtml);
+        $this->assertStringContainsString('Pragmatic Programmer', $activityHtml);
+
+        $activityMail = (new \App\Notifications\LibraryActivityNotification(
+            type: 'due_soon_reminder',
+            title: 'Book Due Soon',
+            message: 'Reminder: "Pragmatic Programmer" is due tomorrow.',
+            actionUrl: '/client/borrowings',
+            sendEmail: true,
+        ))->toMail($admin);
+
+        $activityHtml = view($activityMail->view, $activityMail->viewData)->render();
+        $this->assertStringContainsString('Book Due Soon', $activityHtml);
+        $this->assertStringContainsString('Magellan Solutions Library', $activityHtml);
+        $this->assertStringContainsString('Pragmatic Programmer', $activityHtml);
     }
 
     public function test_borrow_limit_and_unpaid_fines_block_new_borrowings_until_paid(): void

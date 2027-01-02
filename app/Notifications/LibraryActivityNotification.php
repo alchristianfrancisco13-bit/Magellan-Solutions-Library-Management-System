@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Models\LibrarySetting;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -43,12 +44,19 @@ class LibraryActivityNotification extends Notification
      */
     public function toMail(object $notifiable): MailMessage
     {
+        $settings = LibrarySetting::current();
+        $libraryName = (string) ($settings['library_name'] ?? 'Magellan Solutions Library');
+
         return (new MailMessage)
-            ->subject($this->title.' · Magellan Solutions Library')
-            ->greeting('Hello '.($notifiable->name ?? 'Member').',')
-            ->line($this->message)
-            ->action('Open Library Portal', url($this->actionUrl))
-            ->line('Thank you for using Magellan Solutions Library Management System.');
+            ->subject($this->title.' · '.$libraryName)
+            ->view('emails.library-activity', [
+                'recipientName' => (string) ($notifiable->name ?? 'Member'),
+                'type' => $this->type,
+                'title' => $this->title,
+                'messageText' => $this->message,
+                'actionFullUrl' => url($this->actionUrl),
+                'librarySettings' => $settings,
+            ]);
     }
 
     /**
